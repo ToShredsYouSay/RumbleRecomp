@@ -1,0 +1,132 @@
+--- a/Source/Core/DolphinNoGUI/Platform.h
++++ b/Source/Core/DolphinNoGUI/Platform.h
+@@ -47,6 +47,7 @@
+   // driven by automation: test copies run without focus.
+   static inline bool ignore_focus_loss = false;
+   virtual void RequestToggleFullscreen() {}
++  virtual void RequestResetWindowSize() {}
+ 
+   static std::unique_ptr<Platform> CreateHeadlessPlatform();
+ #ifdef HAVE_WAYLAND
+--- a/Source/Core/DolphinNoGUI/PlatformWin32.cpp
++++ b/Source/Core/DolphinNoGUI/PlatformWin32.cpp
+@@ -68,6 +68,9 @@
+   void SaveStateToStatesDirectory();
+   void ToggleFullscreen();
+   void RequestToggleFullscreen() override;
++  void RequestResetWindowSize() override;
++  void ResetWindowSize();
++  void DefaultWindowRect(int* x, int* y, int* w, int* h) const;
+   void UpdateWindowPosition();
+   void ProcessEvents();
+   void NoteFocus(bool focused);
+@@ -105,8 +108,20 @@
+   m_hwnd = nullptr;
+ }
+ 
++// RumbleRecomp: a window that Windows does not know to be DPI aware is bitmap scaled and gets a size that is wrong
++// for the screen (150% scaling turns a 1556x934 window into more than a 1080p screen). Declare the process per
++// monitor DPI aware, then size the window in real pixels (see DefaultWindowRect).
++static void MakeDpiAware()
++{
++  using SetCtx = BOOL(WINAPI*)(HANDLE);
++  if (const HMODULE user32 = GetModuleHandleA("user32.dll"))
++    if (const auto set = reinterpret_cast<SetCtx>(GetProcAddress(user32, "SetProcessDpiAwarenessContext")))
++      set(reinterpret_cast<HANDLE>(-4));  // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
++}
++
+ bool PlatformWin32::RegisterRenderWindowClass()
+ {
++  MakeDpiAware();
+   WNDCLASSEX wc = {};
+   wc.cbSize = sizeof(WNDCLASSEX);
+   wc.style = 0;
+@@ -138,14 +153,49 @@
+   return true;
+ }
+ 
++// RumbleRecomp: the configured window size, scaled for the screen's DPI and kept inside the monitor's work area,
++// centred when no position is saved. A saved position that would leave the window off screen is replaced too.
++void PlatformWin32::DefaultWindowRect(int* x, int* y, int* w, int* h) const
++{
++  POINT origin{0, 0};
++  if (m_window_x >= 0 && m_window_y >= 0)
++    origin = {m_window_x, m_window_y};
++  MONITORINFO monitor{};
++  monitor.cbSize = sizeof(monitor);
++  UINT dpi = 96;
++  using GetDpi = UINT(WINAPI*)();
++  if (const HMODULE user32 = GetModuleHandleA("user32.dll"))
++    if (const auto get = reinterpret_cast<GetDpi>(GetProcAddress(user32, "GetDpiForSystem")))
++      dpi = get();
++  int width = Config::Get(Config::MAIN_RENDER_WINDOW_WIDTH) * static_cast<int>(dpi) / 96;
++  int height = Config::Get(Config::MAIN_RENDER_WINDOW_HEIGHT) * static_cast<int>(dpi) / 96;
++  RECT work{0, 0, width, height};
++  if (GetMonitorInfo(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &monitor))
++    work = monitor.rcWork;
++  const double fit = std::min({1.0, 0.95 * (work.right - work.left) / width, 0.95 * (work.bottom - work.top) / height});
++  width = static_cast<int>(width * fit);
++  height = static_cast<int>(height * fit);
++  int left = m_window_x, top = m_window_y;
++  const bool saved = left >= 0 && top >= 0 && left + width <= work.right && top + height <= work.bottom;
++  if (!saved)
++  {
++    left = work.left + (work.right - work.left - width) / 2;
++    top = work.top + (work.bottom - work.top - height) / 2;
++  }
++  *x = left;
++  *y = top;
++  *w = width;
++  *h = height;
++}
++
+ bool PlatformWin32::CreateRenderWindow()
+ {
++  int win_x, win_y, win_w, win_h;
++  DefaultWindowRect(&win_x, &win_y, &win_w, &win_h);
+   // RumbleRecomp: no WS_EX_CLIENTEDGE. Its sunken 3D border sits around the picture and fullscreen
+   // (which only strips WS_OVERLAPPEDWINDOW) kept it, showing as a thin coloured frame on black frames.
+   m_hwnd = CreateWindowEx(0, WINDOW_CLASS_NAME, _T("Dolphin"), WS_OVERLAPPEDWINDOW,
+-                          m_window_x < 0 ? CW_USEDEFAULT : m_window_x,
+-                          m_window_y < 0 ? CW_USEDEFAULT : m_window_y, m_window_width,
+-                          m_window_height, nullptr, nullptr, GetModuleHandle(nullptr), this);
++                          win_x, win_y, win_w, win_h, nullptr, nullptr, GetModuleHandle(nullptr), this);
+   if (!m_hwnd)
+   {
+     MessageBox(nullptr, _T("CreateWindowEx failed."), _T("Error"), MB_ICONERROR | MB_OK);
+@@ -302,6 +352,25 @@
+   PostMessage(m_hwnd, WM_RR_TOGGLE_FULLSCREEN, 0, 0);
+ }
+ 
++static constexpr UINT WM_RR_RESET_WINDOW = WM_APP + 2;
++
++void PlatformWin32::RequestResetWindowSize()
++{
++  PostMessage(m_hwnd, WM_RR_RESET_WINDOW, 0, 0);
++}
++
++// The default size and place again: leaves fullscreen and maximised first.
++void PlatformWin32::ResetWindowSize()
++{
++  if (m_fullscreen)
++    ToggleFullscreen();
++  ShowWindow(m_hwnd, SW_RESTORE);
++  m_window_x = m_window_y = -1;
++  int x, y, w, h;
++  DefaultWindowRect(&x, &y, &w, &h);
++  SetWindowPos(m_hwnd, HWND_TOP, x, y, w, h, SWP_NOOWNERZORDER);
++}
++
+ bool PlatformWin32::Init()
+ {
+   // RumbleRecomp: MODERNGEKKO_NO_MENU=1 leaves out the menu bar (save/load state, pause, fullscreen); the
+@@ -413,6 +482,9 @@
+   }
+   break;
+ 
++  case WM_RR_RESET_WINDOW:
++    platform->ResetWindowSize();
++    return 0;
+   case WM_RR_TOGGLE_FULLSCREEN:
+     platform->ToggleFullscreen();
+     return 0;

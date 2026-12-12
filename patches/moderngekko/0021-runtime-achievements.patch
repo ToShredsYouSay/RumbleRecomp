@@ -18,7 +18,7 @@
  constexpr u32 THUMB_WIDTH = 480;
  
  enum class Page
-@@ -60,12 +64,17 @@
+@@ -60,13 +64,19 @@
    Main,
    Save,
    Load,
@@ -34,9 +34,11 @@
    ITEM_LOAD,
 +  ITEM_ACHIEVEMENTS,
    ITEM_FULLSCREEN,
++  ITEM_WINDOW,
    ITEM_QUIT,
    ITEM_COUNT,
-@@ -94,6 +103,13 @@
+ };
+@@ -94,6 +104,13 @@
    Page page = Page::Main;
    int item = ITEM_RESUME;
    int slot = 0;
@@ -50,7 +52,7 @@
    std::array<Slot, SLOTS> slots;
    Image frame;  // the game frame when the menu opened: the thumbnail for a new save
    std::string toast;
-@@ -106,6 +122,7 @@
+@@ -106,6 +123,7 @@
  Platform* s_platform = nullptr;
  std::jthread s_thread;
  std::atomic<bool> s_redraw_pending = false;
@@ -58,18 +60,18 @@
  std::mutex s_keys_mutex;
  std::deque<int> s_keys;  // virtual-key codes from the game window
  ImFont* s_font = nullptr;
-@@ -411,8 +428,8 @@
+@@ -411,8 +429,8 @@
  
  void DrawMain(ImDrawList* dl, ImVec2 ds, float u)
  {
 -  static const char* const labels[ITEM_COUNT] = {"Resume", "Save state", "Load state",
 -                                                 "Fullscreen", "Quit game"};
 +  static const char* const labels[ITEM_COUNT] = {"Resume",     "Save state", "Load state",
-+                                                 "Achievements", "Fullscreen", "Quit game"};
++                                                 "Achievements", "Fullscreen", "Reset window size", "Quit game"};
    const float pad = 36 * u, row = 66 * u, gap = 6 * u;
    const float w = 600 * u;
    constexpr float items = ITEM_COUNT;
-@@ -498,8 +515,403 @@
+@@ -498,8 +516,403 @@
    Hints(dl, p0.x + pad, p0.y + h - pad - 17 * u, u, saving ? "Save here" : "Load");
  }
  
@@ -473,7 +475,7 @@
    if (!g.open.load())
      return;
    std::lock_guard lock(g.mutex);
-@@ -512,6 +924,14 @@
+@@ -512,6 +925,14 @@
    dl->AddRectFilled(ImVec2(0, 0), ds, DIM);
    if (g.page == Page::Main)
      DrawMain(dl, ds, u);
@@ -488,7 +490,7 @@
    else
      DrawSlots(dl, ds, u);
    if (!g.toast.empty() && Clock::now() < g.toast_until)
-@@ -746,6 +1166,10 @@
+@@ -746,15 +1167,74 @@
        g.page = g.item == ITEM_SAVE ? Page::Save : Page::Load;
        g.slot = g.page == Page::Load ? newest : 0;  // loading starts on the newest save
        return Action::None;
@@ -499,7 +501,14 @@
      case ITEM_FULLSCREEN:
        if (s_platform)
          s_platform->RequestToggleFullscreen();
-@@ -755,6 +1179,56 @@
+       g.fullscreen = !g.fullscreen;
+       return Action::None;
++    case ITEM_WINDOW:
++      if (s_platform)
++        s_platform->RequestResetWindowSize();
++      g.fullscreen = false;
++      return Action::Close;
+     case ITEM_QUIT:
        return Action::Quit;
      }
      return Action::None;
@@ -556,7 +565,7 @@
    }
    g.slot = std::clamp(g.slot + dx, 0, SLOTS - 1);
    if (back)
-@@ -851,6 +1325,7 @@
+@@ -851,6 +1331,7 @@
        case 0x0D: case 'J': confirm = true; break;     // Enter, J
        case 0x08: case 'K': back = true; break;        // Backspace, K
        case 0x1B: home = true; break;                  // Escape
@@ -564,7 +573,7 @@
        }
      }
      last = pad;
-@@ -870,6 +1345,42 @@
+@@ -870,6 +1351,42 @@
        back = true;  // Escape or HOME on a slot page goes back first
      }
  
@@ -607,7 +616,7 @@
      int slot = 0;
      const Action action = Navigate(dx, dy, confirm, back, &slot);
      if (action == Action::Save)
-@@ -916,6 +1427,7 @@
+@@ -916,6 +1433,7 @@
    else
      SetTheme(GREEN);
    s_dir = std::move(state_directory);

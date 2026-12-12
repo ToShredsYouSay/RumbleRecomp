@@ -8,6 +8,7 @@ game files, and nothing of the game itself. The result is checked before it is z
     kit/                      compile kit incl. trimmed clang/lld toolchain (tools/make_kit.py)
     tools/                    dtk.exe (WAD unpacking), xdelta3 (PATCH1), launcher.ico
     config/GameSettings/      WPSE01.ini
+    config/Cache/             WPSE01.uidcache (the list of shaders the game uses, so they compile behind the loading bar)
     source/                   our patches to the GPL components + where their source is (GPL requirement)
     LICENSES/                 licence texts of the bundled components
     README.txt                player guide
@@ -104,7 +105,7 @@ code from RecompCore's GXRuntime (kit\\src, included as source).
 
 Apply order (git apply, from the repository named):
   ModernGekko:              0001 0005 0006 0009 0011 0013 0015 0016 0018 0019 0021 0023
-  vendor/dolphin:           0002 0004 0007 0010 0012 0014 0017 0022
+  vendor/dolphin:           0002 0004 0007 0010 0012 0014 0017 0022 0024
   vendor/dolphin/DolRecomp: 0003 0008 0020
 """
 
@@ -153,6 +154,8 @@ def assemble(out, skip_kit=False):
     shutil.copytree(os.path.join(ROOT, 'tools', 'achievements'), os.path.join(out, 'tools', 'achievements'))
     copy(os.path.join(ROOT, 'config', 'GameSettings', 'WPSE01.ini'),
          os.path.join(out, 'config', 'GameSettings', 'WPSE01.ini'))
+    copy(os.path.join(ROOT, 'config', 'Cache', 'WPSE01.uidcache'),
+         os.path.join(out, 'config', 'Cache', 'WPSE01.uidcache'))
     # source + licences
     for p in glob.glob(os.path.join(ROOT, 'patches', 'moderngekko', '*.patch')):
         copy(p, os.path.join(out, 'source', 'patches', os.path.basename(p)))

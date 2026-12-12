@@ -29,6 +29,7 @@ switch ($Step) {
     #   git -C third_party\ModernGekko apply ..\..\patches\moderngekko\0016-*.patch
     #   git -C third_party\ModernGekko\vendor\dolphin apply ..\..\..\..\patches\moderngekko\0017-*.patch
     #   git -C third_party\ModernGekko\vendor\dolphin apply ..\..\..\..\patches\moderngekko\0022-*.patch
+    #   git -C third_party\ModernGekko\vendor\dolphin apply ..\..\..\..\patches\moderngekko\0024-*.patch
     #   git -C third_party\ModernGekko apply ..\..\patches\moderngekko\0018-*.patch
     #   git -C third_party\ModernGekko apply ..\..\patches\moderngekko\0019-*.patch
     #   git -C third_party\ModernGekko apply ..\..\patches\moderngekko\0021-*.patch
@@ -40,6 +41,7 @@ switch ($Step) {
     # src\module_hooks\rumble_mtx.c (crowded fights such as a randomized Battle Royale).
     # 0021: achievements (our own, offline): pop-ups and a menu page, conditions on game memory,
     # lists in tools\achievements.
+    # 0024: the game window is DPI aware, fits the screen, and the pause menu can reset its size.
     # 0022/0023: the game window tracks focus, so keys and controllers are ignored while another window is
     # in front; runs driven by automation (tests) ignore focus loss.
     # 0013/0014: game window icon (configure with -DMODERNGEKKO_RUN_ICON=<repo>\tools\launcher.ico),

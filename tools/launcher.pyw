@@ -52,7 +52,7 @@ def load_ui_font():
 
 
 UI_FONT = load_ui_font()
-VERSION = '0.8.1'
+VERSION = '0.8.2'
 DATA = rr_setup.default_data_dir()
 WEEKEND_URL = 'https://projectpokemon.org/home/files/file/4256-pokemon-rumble-weekend-edition/'
 PATCH1_URL = 'https://projectpokemon.org/home/files/file/5855-unofficial-weekend-edition-v150patch1/'
@@ -188,6 +188,14 @@ def write_config(screen, hd=False):
                                                            'CustomAspectRatioHeight': h, 'wideScreenHack': hack,
                                                            'wideScreenHackHUDFix': 'True',
                                                            'HiresTextures': 'True' if hd else 'False'}})
+    # Dolphin only keeps its shader caches if the Cache folder exists, so without it every start compiled every shader
+    # again. Make it, and start from the list of shaders this game uses (a record of render settings, no game data)
+    # so the first start compiles them behind the loading bar instead of as hitches during play.
+    cache = os.path.join(USER, 'Cache')
+    os.makedirs(os.path.join(cache, 'Shaders'), exist_ok=True)
+    seed = os.path.join(ROOT, 'config', 'Cache', 'WPSE01.uidcache')
+    if os.path.exists(seed) and not os.path.exists(os.path.join(cache, 'WPSE01.uidcache')):
+        shutil.copy(seed, os.path.join(cache, 'WPSE01.uidcache'))
     os.makedirs(os.path.join(USER, 'GameSettings'), exist_ok=True)
     shutil.copy(os.path.join(ROOT, 'config', 'GameSettings', 'WPSE01.ini'),
                 os.path.join(USER, 'GameSettings', 'WPSE01.ini'))
