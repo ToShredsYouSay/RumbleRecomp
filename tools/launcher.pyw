@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RumbleRecomp launcher (beta): pick the game version, randomizer, and screen shape, then play.
+"""RumbleRecomp launcher (beta): pick the game version, randomizer, screen shape, and graphics options, then play.
 
 Players join by pressing a button: the keyboard always controls Player 1; the first controller
 you press a button on also controls Player 1, the next one becomes Player 2, and so on (up to 4).
@@ -52,7 +52,7 @@ def load_ui_font():
 
 
 UI_FONT = load_ui_font()
-VERSION = '0.8.2'
+VERSION = '0.8.3'
 DATA = rr_setup.default_data_dir()
 WEEKEND_URL = 'https://projectpokemon.org/home/files/file/4256-pokemon-rumble-weekend-edition/'
 PATCH1_URL = 'https://projectpokemon.org/home/files/file/5855-unofficial-weekend-edition-v150patch1/'
@@ -99,12 +99,23 @@ def game_paths(game):
     """(wad, gameroot, module) if the game is ready to play, else None."""
     files = game_files(game)
     return files if files and files[2] else None
-SCREENS = {  # GFX.ini values: AspectRatio, custom W, custom H, widescreen hack. The first is the default.
-    'Fit to window': ('3', '1', '1', 'True'),
-    '16:9 (original)': ('0', '1', '1', 'False'),
-    '21:9 ultrawide': ('4', '21', '9', 'True'),
-    '32:9 super-ultrawide': ('4', '32', '9', 'True'),
+SCREENS = {  # GFX.ini values: AspectRatio, custom W, custom H, wideScreenHack. The first is the default.
+    'Fill the window': ('3', '1', '1', 'True'),
+    'Automatic': ('0', '1', '1', 'False'),
+    'Wide 16:9': ('1', '1', '1', 'False'),
+    'Classic 4:3': ('5', '4', '3', 'True'),
+    '21:9 ultrawide': ('5', '21', '9', 'True'),
+    '32:9 super-ultrawide': ('5', '32', '9', 'True'),
 }
+OLD_SCREENS = {'Fit to window': 'Fill the window', '16:9 (original)': 'Automatic', '4:3': 'Classic 4:3'}  # saved by earlier versions
+
+# Graphics window. The first entry of each is the default, which is what the game did before these options existed, so
+# nobody sees a change until they pick something. Resolution is the game's own config.ini [Video] resolution (the
+# runtime turns it into an internal size multiple); the others are GFX.ini keys.
+RESOLUTIONS = {'3x (default)': '1920x1080', 'Original (1x)': '640x528', '2x': '1280x720', '4x': '2560x1440'}
+ANTIALIASING = {'Off': '1', '2x MSAA': '2', '4x MSAA': '4'}  # Settings/MSAA; a card without it quietly runs with it off
+SCALING = {'Standard': '0', 'Sharp': '5', 'Crisp': '4', 'Area': '6'}  # Enhancements/OutputResampling
+GRAPHICS_DEFAULT = {'resolution': '3x (default)', 'antialiasing': 'Off', 'scaling': 'Standard'}
 
 KB = 'DInput/0/Keyboard Mouse:'
 # Player 1 is a Wii Remote with a Classic Controller plugged in: keyboard (always) + whichever controller joins
@@ -172,7 +183,23 @@ def ini_update(path, section_values, drop_sections=()):
         cp.write(f, space_around_delimiters=True)
 
 
-def write_config(screen, hd=False):
+def write_resolution(value):
+    """Sets resolution= in the game's config.ini and leaves every other line alone."""
+    path = os.path.join(USER, 'config.ini')
+    lines = open(path, encoding='utf-8').read().splitlines() if os.path.exists(path) else []
+    for i, line in enumerate(lines):
+        if line.split('=')[0].strip().lower() == 'resolution' and '=' in line:
+            lines[i] = 'resolution=' + value
+            break
+    else:
+        lines[:0] = ['[Video]', 'resolution=' + value]
+    os.makedirs(USER, exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
+def write_config(screen, hd=False, graphics=None):
+    graphics = dict(GRAPHICS_DEFAULT, **(graphics or {}))
     cfg = os.path.join(USER, 'Config')
     ini_update(os.path.join(cfg, 'WiimoteNew.ini'), {'Wiimote1': dict(WIIMOTE1, Device='')},
                drop_sections=('Wiimote1', 'Wiimote2', 'Wiimote3', 'Wiimote4'))
@@ -187,7 +214,10 @@ def write_config(screen, hd=False):
     ini_update(os.path.join(cfg, 'GFX.ini'), {'Settings': {'AspectRatio': ar, 'CustomAspectRatioWidth': w,
                                                            'CustomAspectRatioHeight': h, 'wideScreenHack': hack,
                                                            'wideScreenHackHUDFix': 'True',
-                                                           'HiresTextures': 'True' if hd else 'False'}})
+                                                           'HiresTextures': 'True' if hd else 'False',
+                                                           'MSAA': ANTIALIASING.get(graphics['antialiasing'], '1')},
+                                         'Enhancements': {'OutputResampling': SCALING.get(graphics['scaling'], '0')}})
+    write_resolution(RESOLUTIONS.get(graphics['resolution'], RESOLUTIONS[GRAPHICS_DEFAULT['resolution']]))
     # Dolphin only keeps its shader caches if the Cache folder exists, so without it every start compiled every shader
     # again. Make it, and start from the list of shaders this game uses (a record of render settings, no game data)
     # so the first start compiles them behind the loading bar instead of as hitches during play.
@@ -201,7 +231,91 @@ def write_config(screen, hd=False):
                 os.path.join(USER, 'GameSettings', 'WPSE01.ini'))
 
 
-def launch(game, randomizer, screen, hd=False, record=False):
+ISSUES_URL = 'https://github.com/ToShredsYouSay/RumbleRecomp/issues/new?template=bug_report.yml'
+_system_info = []
+
+
+def system_info(graphics=None):
+    """One line per fact about this PC (Windows, processor, memory, graphics card and driver), for play.log and the
+    problem report. Nothing that identifies the player: no user name, folders, or network details."""
+    if not _system_info:
+        import ctypes
+        import platform
+        lines = [f'RumbleRecomp Beta {VERSION}', f'Windows {platform.version()} ({platform.machine()})']
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, 'HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0') as k:
+                lines.append('Processor ' + winreg.QueryValueEx(k, 'ProcessorNameString')[0].strip() +
+                             f' ({os.cpu_count()} threads)')
+        except Exception:
+            lines.append(f'Processor unknown ({os.cpu_count()} threads)')
+        try:
+            class Mem(ctypes.Structure):
+                _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong), ('total', ctypes.c_ulonglong),
+                            ('avail', ctypes.c_ulonglong), ('a', ctypes.c_ulonglong), ('b', ctypes.c_ulonglong),
+                            ('c', ctypes.c_ulonglong), ('d', ctypes.c_ulonglong), ('e', ctypes.c_ulonglong)]
+            m = Mem()
+            m.length = ctypes.sizeof(m)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            lines.append(f'Memory {m.total / 2**30:.1f} GB')
+        except Exception:
+            pass
+        try:
+            out = subprocess.run(['powershell', '-NoProfile', '-Command',
+                                  'Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name + " (driver " + $_.DriverVersion + ")" }'],
+                                 capture_output=True, text=True, timeout=10, creationflags=0x08000000).stdout
+            for line in out.splitlines():
+                if line.strip():
+                    lines.append('Graphics ' + line.strip())
+        except Exception:
+            lines.append('Graphics unknown')
+        _system_info.extend(lines)
+    return '\n'.join(_system_info + ([f'Graphics backend {graphics}'] if graphics else []))
+
+
+def report_problem(parent):
+    """Opens the problem report page with this PC's details filled in, copies them, and shows the log file."""
+    import urllib.parse
+    info = system_info()
+    parent.clipboard_clear()
+    parent.clipboard_append(info)
+    log = os.path.join(STATE, 'play.log')
+    webbrowser.open(ISSUES_URL + '&release=' + urllib.parse.quote(VERSION) + '&pc=' + urllib.parse.quote(info))
+    if os.path.exists(log):
+        subprocess.Popen(['explorer', '/select,', os.path.normpath(log)])
+    messagebox.showinfo('Report a problem', 'The report page is open with your PC details filled in (they are also copied to the '
+                        'clipboard). Please attach play.log, which is selected in the folder that just opened. It records '
+                        'your last session.')
+
+
+def vulkan_ok():
+    """True when a Vulkan driver answers and reports at least one graphics card. Old graphics hardware (for example
+    Intel HD 4000) has none, and then the game uses OpenGL instead. Plain ctypes, nothing extra to install."""
+    try:
+        import ctypes
+        vk = ctypes.WinDLL('vulkan-1.dll')
+
+        class InstanceInfo(ctypes.Structure):
+            _fields_ = [('sType', ctypes.c_int32), ('pNext', ctypes.c_void_p), ('flags', ctypes.c_uint32),
+                        ('pApplicationInfo', ctypes.c_void_p), ('layers', ctypes.c_uint32),
+                        ('layerNames', ctypes.c_void_p), ('extensions', ctypes.c_uint32),
+                        ('extensionNames', ctypes.c_void_p)]
+        info = InstanceInfo(sType=1)
+        inst = ctypes.c_void_p()
+        vk.vkCreateInstance.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        if vk.vkCreateInstance(ctypes.byref(info), None, ctypes.byref(inst)) != 0:
+            return False
+        count = ctypes.c_uint32(0)
+        vk.vkEnumeratePhysicalDevices.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        vk.vkDestroyInstance.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        ok = vk.vkEnumeratePhysicalDevices(inst, ctypes.byref(count), None) == 0 and count.value > 0
+        vk.vkDestroyInstance(inst, None)
+        return ok
+    except Exception:
+        return False
+
+
+def launch(game, randomizer, screen, hd=False, record=False, background=False, graphics=None):
     g = GAMES[game]
     paths = game_paths(game)
     running = subprocess.run(['tasklist', '/NH'], capture_output=True,
@@ -213,27 +327,34 @@ def launch(game, randomizer, screen, hd=False, record=False):
         messagebox.showerror('RumbleRecomp', f'{game} is not set up yet. Use "Game files..." first.')
         return False
     wad, gameroot, module = paths
-    write_config(screen, hd)
+    write_config(screen, hd, graphics)
     env = dict(os.environ, MODERNGEKKO_BOOT_FILE=wad, RR_PRESS_TO_JOIN='1', MODERNGEKKO_NO_MENU='1',
                RUMBLE_RANDOMIZER=str(g['randomizer'] if randomizer else 0),
                RR_MENU_COLOUR=TABS[game]['colour'],  # the in-game menu (HOME or Esc) matches the tab
                RR_MENU_SLOTS=g['profile'],  # its save slots, one folder per version
                RR_FONT_DIR=os.path.join(ROOT, 'tools', 'fonts'))  # the menu uses the launcher's Nunito
+    if background:  # keep reading keys and controllers while another window is in front
+        env['RR_BACKGROUND_INPUT'] = '1'
     # the achievement sets (tools/achievements; each set file says which versions it is for)
     sets = os.path.join(ROOT, 'tools', 'achievements')
     if os.path.isdir(sets):
         env['RR_ACHIEVEMENTS'] = sets
     if record:  # save every texture the game draws (Dump/Textures/WPSE01), for people making texture packs
         env['MODERNGEKKO_DUMP_TEXTURES'] = '1'
+    # Vulkan when the PC has it, OpenGL otherwise (RR_GRAPHICS overrides, for testing)
+    gfx = os.environ.get('RR_GRAPHICS') or ('Vulkan' if vulkan_ok() else 'OGL')
+    log = open(os.path.join(STATE, 'play.log'), 'w')  # starts with this PC's details, so every report has them
+    log.write(system_info(gfx) + '\n\n')
+    log.flush()
     auto = os.path.join(STATE, 'auto')
     for d in ('commands', 'processed', 'failed'):
         os.makedirs(os.path.join(auto, d), exist_ok=True)
     subprocess.Popen([os.path.join(RUNTIME, GAME_EXE if RELEASE else 'moderngekko-run.exe'),
                       '--game', gameroot,
                       '--module', module,
-                      '--user-dir', USER, '--no-mods', '--graphics', 'Vulkan', '--automation-dir', auto,
+                      '--user-dir', USER, '--no-mods', '--graphics', gfx, '--automation-dir', auto,
                       '--title', f'RumbleRecomp Beta {VERSION}'],
-                     env=env, cwd=ROOT, stdout=open(os.path.join(STATE, 'play.log'), 'w'),
+                     env=env, cwd=ROOT, stdout=log,
                      stderr=subprocess.STDOUT, creationflags=0x08000000)
     return True
 
@@ -595,7 +716,7 @@ def open_textures(parent, record, on_done):
     frm = ttk.Frame(win, padding=16)
     frm.grid()
     ttk.Label(frm, justify='left', wraplength=520, text=(
-        'Install texture packs made for this game: a folder or a .zip of Dolphin custom textures for game '
+        'Install texture packs made for this game: a folder or a .zip of custom textures for game '
         'ID WPSE01. Turn them on with "Custom textures" next to PLAY. Packs work for Vanilla and Weekend.')
               ).grid(row=0, column=0, columnspan=4, sticky='w')
     packs = tk.Listbox(frm, height=6, width=60, bg=BG, fg=FG, selectbackground='#454953', selectforeground=FG,
@@ -666,6 +787,40 @@ def open_textures(parent, record, on_done):
     win.grab_set()
 
 
+def open_graphics(parent, screen, graphics):
+    """Graphics window: resolution, anti-aliasing, aspect ratio, and image scaling. Changes are kept in the variables
+    (the same ones as the Screen box next to PLAY) and saved when the game starts."""
+    win = tk.Toplevel(parent, bg=PANEL)
+    win.title('Graphics')
+    win.resizable(False, False)
+    win.transient(parent)
+    frm = ttk.Frame(win, padding=16)
+    frm.grid()
+    rows = [('Resolution', graphics['resolution'], RESOLUTIONS,
+             'How finely the 3D picture is drawn. Original is the size of the Wii game; the default is 3x.'),
+            ('Anti-aliasing', graphics['antialiasing'], ANTIALIASING,
+             'Smooths jagged edges (MSAA). If your graphics card cannot do the level you pick, the game quietly runs '
+             'without it.'),
+            ('Aspect ratio', screen, SCREENS,
+             'Fill the window stretches to any window size. Automatic lets the game decide, which is 16:9. 21:9 and '
+             '32:9 show more of the world.'),
+            ('Image scaling', graphics['scaling'], SCALING,
+             'How the finished picture is resized to your window. Standard is smooth, Sharp keeps pixels crisper, Crisp '
+             'keeps edges tight, and Area is cleanest when the window is smaller than the game resolution.')]
+    for i, (label, var, options, note) in enumerate(rows):
+        ttk.Label(frm, text=label).grid(row=i * 2, column=0, sticky='w', padx=(0, 12), pady=(0 if i == 0 else 10, 0))
+        ttk.Combobox(frm, textvariable=var, values=list(options), state='readonly', width=20, style='Tint.TCombobox').grid(
+            row=i * 2, column=1, sticky='w', pady=(0 if i == 0 else 10, 0))
+        ttk.Label(frm, text=note, foreground=MUTED, wraplength=520, justify='left').grid(
+            row=i * 2 + 1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+    ttk.Label(frm, justify='left', wraplength=520, text=(
+        'Higher settings need a stronger graphics card. They make the image cleaner but do not help slowdowns, which '
+        'come from the processor. The first start after changing anti-aliasing may take a moment longer while the '
+        'game prepares its shaders.')).grid(row=8, column=0, columnspan=2, sticky='w', pady=(16, 0))
+    ttk.Button(frm, text='Done', command=win.destroy).grid(row=9, column=0, columnspan=2, pady=(14, 0), ipadx=24)
+    win.grab_set()
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1].startswith('--'):
         sys.exit(run_cli(sys.argv[1:]))
@@ -700,7 +855,12 @@ def main():
     rand = tk.BooleanVar(value=saved.get('randomizer', False))
     hd = tk.BooleanVar(value=saved.get('hd', False))
     record = tk.BooleanVar(value=saved.get('record', False))
-    screen = tk.StringVar(value=saved.get('screen') if saved.get('screen') in SCREENS else list(SCREENS)[0])
+    background = tk.BooleanVar(value=saved.get('background', False))
+
+    old_screen = OLD_SCREENS.get(saved.get('screen'), saved.get('screen'))
+    screen = tk.StringVar(value=old_screen if old_screen in SCREENS else list(SCREENS)[0])
+    graphics = {k: tk.StringVar(value=saved.get(k) if saved.get(k) in table else GRAPHICS_DEFAULT[k])
+               for k, table in (('resolution', RESOLUTIONS), ('antialiasing', ANTIALIASING), ('scaling', SCALING))}
     tinted = {'bg': [], 'panel': []}  # widgets recoloured when the tab changes
 
     def tint(widget, role):
@@ -716,6 +876,8 @@ def main():
                                                                                      pady=(20, 12))
     flat_button(head, 'Game files…', lambda: open_setup(root, refresh_games)).pack(side='right', padx=(8, 24))
     flat_button(head, 'Textures…', lambda: open_textures(root, record, refresh_games)).pack(side='right')
+    flat_button(head, 'Graphics…', lambda: open_graphics(root, screen, graphics)).pack(side='right', padx=(0, 8))
+    flat_button(head, 'Report a problem…', lambda: report_problem(root)).pack(side='right', padx=(0, 8))
 
     # everything below the title bar takes the selected version's colour
     body = tint(tk.Frame(root), 'bg')
@@ -780,7 +942,9 @@ def main():
     rand_cb = tint(Check(right, 'Randomize wild encounters', rand, BG, '#3f78e6'), 'bg')
     rand_cb.pack(anchor='w', pady=(0, 6))
     hd_cb = tint(Check(right, 'Custom textures', hd, BG, '#3f78e6'), 'bg')
-    hd_cb.pack(anchor='w')
+    hd_cb.pack(anchor='w', pady=(0, 6))
+    bg_cb = tint(Check(right, 'Keep controllers active in the background', background, BG, '#3f78e6'), 'bg')
+    bg_cb.pack(anchor='w')
     play_state = {'hover': False}
 
     def draw_play():
@@ -856,7 +1020,8 @@ def main():
         os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
         with open(SETTINGS, 'w') as f:
             json.dump({'game': game.get(), 'randomizer': rand.get(), 'screen': screen.get(), 'hd': hd.get(),
-                       'record': record.get()}, f)
+                       'record': record.get(), 'background': background.get(),
+                       **{k: v.get() for k, v in graphics.items()}}, f)
         if not game_files(game.get()):
             open_setup(root, refresh_games)
             return
@@ -873,7 +1038,8 @@ def main():
                 open_build(root, todo, refresh_games)
             return
         if launch(game.get(), rand.get() and GAMES[game.get()]['randomizer'] > 0, screen.get(),
-                  hd=hd.get() and has_textures(), record=record.get()):
+                  hd=hd.get() and has_textures(), record=record.get(), background=background.get(),
+                  graphics={k: v.get() for k, v in graphics.items()}):
             root.destroy()
 
     if not refresh_games():  # first run: nothing set up yet

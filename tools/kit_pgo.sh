@@ -1,7 +1,7 @@
 # tools/kit_pgo.sh: record both speed-tuning profiles through the player's build path (tools/rr_compile.py),
 # so profile names match players' builds wherever they install. Results: C:/mgpgo/k_prof, C:/mgpgo/kv_prof.
 cd /c/RumbleRecomp
-D=C:/mgpgo/kittest
+D=${RR_PGO_DATA:-C:/mgpgo/kittest}   # scratch data folder (gameroot/<profile>/sys/main.dol); override to keep runs apart
 WSC=wk_forest4_group.sav,wk_lobby4.sav,wk_royale_r1.sav,wk_forest_group.sav,wk_forest4_start.sav,wk_royale_r2.sav,wk_hub4.sav,wk_forest_start.sav,br_rankb_f.sav,wk_hub.sav,wk_royale_r1.sav,wk_forest4_group.sav,wk_royale_r2.sav
 for v in weekend:k_prof vanilla:kv_prof; do
   name=${v%%:*}; P=C:/mgpgo/${v##*:}

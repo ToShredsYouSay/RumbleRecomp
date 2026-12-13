@@ -9,16 +9,17 @@
  
  #include "Common/FileUtil.h"
  #include "Core/Core.h"
-@@ -53,6 +55,8 @@
+@@ -53,6 +55,9 @@
  using Clock = std::chrono::steady_clock;
  
  constexpr int SLOTS = 4;
 +constexpr int ACH_ROWS = 6;  // achievements visible at once on their page
++constexpr int ACH_JUMP = 30;  // left and right skip this many rows
 +constexpr float HOLD_SECONDS = 5.0f;  // how long the confirm button is held to reset the achievements
  constexpr u32 THUMB_WIDTH = 480;
  
  enum class Page
-@@ -60,13 +64,19 @@
+@@ -60,13 +65,19 @@
    Main,
    Save,
    Load,
@@ -38,7 +39,7 @@
    ITEM_QUIT,
    ITEM_COUNT,
  };
-@@ -94,6 +104,13 @@
+@@ -94,6 +105,13 @@
    Page page = Page::Main;
    int item = ITEM_RESUME;
    int slot = 0;
@@ -52,7 +53,7 @@
    std::array<Slot, SLOTS> slots;
    Image frame;  // the game frame when the menu opened: the thumbnail for a new save
    std::string toast;
-@@ -106,6 +123,7 @@
+@@ -106,6 +124,7 @@
  Platform* s_platform = nullptr;
  std::jthread s_thread;
  std::atomic<bool> s_redraw_pending = false;
@@ -60,7 +61,7 @@
  std::mutex s_keys_mutex;
  std::deque<int> s_keys;  // virtual-key codes from the game window
  ImFont* s_font = nullptr;
-@@ -411,8 +429,8 @@
+@@ -411,8 +430,8 @@
  
  void DrawMain(ImDrawList* dl, ImVec2 ds, float u)
  {
@@ -71,7 +72,7 @@
    const float pad = 36 * u, row = 66 * u, gap = 6 * u;
    const float w = 600 * u;
    constexpr float items = ITEM_COUNT;
-@@ -498,8 +516,403 @@
+@@ -498,8 +517,409 @@
    Hints(dl, p0.x + pad, p0.y + h - pad - 17 * u, u, saving ? "Save here" : "Load");
  }
  
@@ -302,7 +303,13 @@
 +         MUTED, count.c_str());
 +  }
 +  Text(dl, false, 24 * u, p0.x + pad, p0.y + pad + 50 * u + 16 * u + 13 * u, MUTED,
-+       total ? "Earned by playing. Up and down scroll, left and right turn the page." : "There are no achievements for this version yet.");
++       total ? "Up and down scroll, left and right jump ahead." : "There are no achievements for this version yet.");
++  if (total)  // the set the rows at the top belong to
++  {
++    const std::string& set = items[std::min(g.scroll, total - 1)].set;
++    Text(dl, true, 24 * u, p0.x + w - pad - Measure(true, 24 * u, set.c_str()).x, p0.y + pad + 50 * u + 16 * u + 13 * u,
++         ACCENT, set.c_str());
++  }
 +  const float top = p0.y + pad + 50 * u + 16 * u + 26 * u + 24 * u;
 +  for (int i = 0; i < ACH_ROWS && g.scroll + i < total; ++i)
 +  {
@@ -475,7 +482,7 @@
    if (!g.open.load())
      return;
    std::lock_guard lock(g.mutex);
-@@ -512,6 +925,14 @@
+@@ -512,6 +932,14 @@
    dl->AddRectFilled(ImVec2(0, 0), ds, DIM);
    if (g.page == Page::Main)
      DrawMain(dl, ds, u);
@@ -490,7 +497,7 @@
    else
      DrawSlots(dl, ds, u);
    if (!g.toast.empty() && Clock::now() < g.toast_until)
-@@ -746,15 +1167,74 @@
+@@ -746,15 +1174,74 @@
        g.page = g.item == ITEM_SAVE ? Page::Save : Page::Load;
        g.slot = g.page == Page::Load ? newest : 0;  // loading starts on the newest save
        return Action::None;
@@ -515,7 +522,7 @@
 +  }
 +  if (g.page == Page::Achievements)
 +  {
-+    g.scroll = std::clamp(g.scroll + dy + dx * ACH_ROWS, 0, std::max(0, static_cast<int>(achievements::Snapshot().size()) - ACH_ROWS));
++    g.scroll = std::clamp(g.scroll + dy + dx * ACH_JUMP, 0, std::max(0, static_cast<int>(achievements::Snapshot().size()) - ACH_ROWS));
 +    if (back)
 +      g.page = Page::Main;
 +    else if (confirm)
@@ -565,7 +572,7 @@
    }
    g.slot = std::clamp(g.slot + dx, 0, SLOTS - 1);
    if (back)
-@@ -851,6 +1331,7 @@
+@@ -851,6 +1338,7 @@
        case 0x0D: case 'J': confirm = true; break;     // Enter, J
        case 0x08: case 'K': back = true; break;        // Backspace, K
        case 0x1B: home = true; break;                  // Escape
@@ -573,7 +580,7 @@
        }
      }
      last = pad;
-@@ -870,6 +1351,42 @@
+@@ -870,6 +1358,42 @@
        back = true;  // Escape or HOME on a slot page goes back first
      }
  
@@ -616,7 +623,7 @@
      int slot = 0;
      const Action action = Navigate(dx, dy, confirm, back, &slot);
      if (action == Action::Save)
-@@ -916,6 +1433,7 @@
+@@ -916,6 +1440,7 @@
    else
      SetTheme(GREEN);
    s_dir = std::move(state_directory);
@@ -626,20 +633,22 @@
    VideoCommon::OnScreenUI::custom_draw = Draw;
 --- /dev/null
 +++ b/src/runtime/rumble_achievements.cpp
-@@ -0,0 +1,576 @@
+@@ -0,0 +1,697 @@
 +// RumbleRecomp: achievements (see rumble_achievements.hpp).
 +//
 +// The game keeps its progress in the current save slot (a 0x1360-byte block). Its address is found through
-+// the game's save manager (pointer at 0x804B90D0: slot array pointer at +0x44, current slot at +4), and
-+// stage and battle royale progress is a table of words inside it, found by the game itself the same way
-+// (IsStageCleared, IncMapClearedNum):
++// the game's save manager (pointer at 0x804B90D0: slot array pointer at +0x44, current slot at +4). Stage and
++// Battle Royale progress is a table of words inside it:
 +//
 +//   slot + 0x18 + A * 0x640 + B * 0x140 + C * 0x28 + D * 4
 +//
-+// The top 10 bits of each word count how many times that entry has been started (not cleared: the count goes up
-+// when a battle begins), bit 0 is set once the entry is open to play (the game opens the next rank when you win
-+// the one before), bit 1 once it has been played. What A, B, C, and D stand for is noted beside the entries in
-+// use, in the set files under tools/achievements.
++// A is the mode (0 Normal, 1 Advanced, 2 EX), B the grade (0 GX, Weekend only; 1 C to 4 S), C the stage (0 hub,
++// 1 Silent Forest, 2 Bright Beach, 3 Eternal Tower, 4 Windy Prairie, 5 Rocky Cave, 6 Fiery Furnace, 7 Battle
++// Royale), D the floor from 1. The top 10 bits of a word count how many times that floor was left by its warp
++// (on the Battle Royale battle floor, D 2, they count wins); the low bits are flags. A stage is cleared when the
++// count on its last floor is 1 or more. Besides the table, the slot holds counters (stats page), best times, play
++// time, and progress bytes, read with the stat, brtime, playtime, and slot terms. Set files under
++// tools/achievements say which entries use what.
 +
 +#include "rumble_achievements.hpp"
 +
@@ -651,6 +660,7 @@
 +#include <chrono>
 +#include <cstdio>
 +#include <cstdlib>
++#include <cstring>
 +#include <ctime>
 +#include <deque>
 +#include <fstream>
@@ -674,9 +684,11 @@
 +
 +struct Term
 +{
-+  enum Kind { Count, Flag, Mem, Dex } kind = Mem;
++  enum Kind { Count, Flag, Mem, Dex, Slot, Stat, BrTime, Play } kind = Mem;
 +  u32 a = 0, b = 0, c = 0, d = 0;  // Count, Flag: the table entry
-+  u32 size = 4, addr = 0;          // Mem
++  u32 size = 4, addr = 0;          // Mem (a guest address) and Slot (an offset inside the save slot)
++  s32 stat = 0;                    // Stat: the counter id
++  double seconds = 0;              // BrTime: the best time must be at most this; Play: at least this
 +  Op op = Op::Ge;
 +  u32 value = 1;
 +  std::vector<u16> list;  // Dex: the species (dex numbers)
@@ -776,14 +788,74 @@
 +  return false;
 +}
 +
-+bool TableWord(const Term& t, u32* word)
++// The save slot in use, as a guest address.
++bool SlotBase(u32* base)
 +{
 +  u32 manager, slots, current;
 +  if (!Read(SAVE_MANAGER, 4, &manager) || manager < 0x80000000 || !Read(manager + 0x44, 4, &slots) ||
-+      !Read(manager + 4, 1, &current) || current > 2)
++      slots < 0x80000000 || !Read(manager + 4, 1, &current) || current > 2)
 +    return false;
-+  const u32 index = TABLE_START + t.a * 0x640 + t.b * 0x140 + t.c * 0x28 + t.d * 4;
-+  return Read(slots + current * SLOT_SIZE + index, 4, word);
++  *base = slots + current * SLOT_SIZE;
++  return true;
++}
++
++bool TableWord(const Term& t, u32* word)
++{
++  u32 base;
++  if (!SlotBase(&base))
++    return false;
++  return Read(base + TABLE_START + t.a * 0x640 + t.b * 0x140 + t.c * 0x28 + t.d * 4, 4, word);
++}
++
++// The slot keeps seven vectors, each {pointer, size, capacity}, from slot + 0x1308: personal data, collection,
++// Battle Royale best times, counters (ids -100 to -98), counters (ids 1 to 20), moves used, and passwords. The
++// pointers lead to the heap, and the size is a count of 8-byte entries; an entry is read only if it lies inside the
++// vector.
++constexpr u32 VECTORS = 0x1308, VEC_BEST_TIMES = 2, VEC_COUNTERS_LOW = 3, VEC_COUNTERS = 4;
++
++bool VectorWord(u32 base, u32 which, u32 offset, u32* word)
++{
++  u32 data, count;
++  if (!Read(base + VECTORS + which * 12, 4, &data) || !Read(base + VECTORS + which * 12 + 4, 4, &count) ||
++      data < MEM1_START || count > 0x1000 || offset + 4 > count * 8)
++    return false;
++  return Read(data + offset, 4, word);
++}
++
++// A counter from the game's own stats page: 1 to 20 and -100 to -98 live in the vectors, -200 (defeated) and
++// -199 (befriended) are words in the slot.
++bool StatValue(s32 id, u32* out)
++{
++  u32 base;
++  if (!SlotBase(&base))
++    return false;
++  if (id == -200 || id == -199)
++    return Read(base + 0x12D8 + (id + 200) * 4, 4, out);
++  if (id >= -100 && id <= -98)
++    return VectorWord(base, VEC_COUNTERS_LOW, 8 * (id + 100) + 4, out);
++  if (id >= 1 && id <= 20)
++  {
++    // Counters the game has not started yet (the later ones appear on first use) read as 0.
++    if (!VectorWord(base, VEC_COUNTERS, 8 * id + 4, out))
++      *out = 0;
++    return true;
++  }
++  return false;
++}
++
++bool Compare(Op op, u32 v, u32 value)
++{
++  switch (op)
++  {
++  case Op::Eq: return v == value;
++  case Op::Ne: return v != value;
++  case Op::Ge: return v >= value;
++  case Op::Le: return v <= value;
++  case Op::Gt: return v > value;
++  case Op::Lt: return v < value;
++  case Op::And: return (v & value) != 0;
++  }
++  return false;
 +}
 +
 +bool Holds(const Term& t)
@@ -793,6 +865,33 @@
 +    return TableWord(t, &v) && (v >> 22) >= t.value;
 +  if (t.kind == Term::Flag)
 +    return TableWord(t, &v) && (v & t.value) != 0;
++  if (t.kind == Term::Slot)
++  {
++    u32 base;
++    if (!SlotBase(&base) || !Read(base + t.addr, t.size, &v))
++      return false;
++    return Compare(t.op, v, t.value);
++  }
++  if (t.kind == Term::Stat)
++    return StatValue(t.stat, &v) && v >= t.value;
++  if (t.kind == Term::BrTime)
++  {
++    // Best times are floats, one per mode and grade (5 grades a mode); below 0 means no clear yet.
++    u32 base, bits;
++    if (!SlotBase(&base) || !VectorWord(base, VEC_BEST_TIMES, 8 * (t.a * 5 + t.b) + 4, &bits))
++      return false;
++    float f;
++    std::memcpy(&f, &bits, 4);
++    return f >= 0.0f && f <= static_cast<float>(t.seconds);
++  }
++  if (t.kind == Term::Play)
++  {
++    u32 base, hi, lo;
++    if (!SlotBase(&base) || !Read(base + 0x12E0, 4, &hi) || !Read(base + 0x12E4, 4, &lo))
++      return false;
++    const double ticks = static_cast<double>(hi) * 4294967296.0 + lo;  // the game counts 60,750,000 ticks a second
++    return ticks >= t.seconds * 60750000.0;
++  }
 +  if (t.kind == Term::Dex)
 +  {
 +    u32 array, count, have = 0;
@@ -816,17 +915,7 @@
 +  }
 +  if (!Read(t.addr, t.size, &v))
 +    return false;
-+  switch (t.op)
-+  {
-+  case Op::Eq: return v == t.value;
-+  case Op::Ne: return v != t.value;
-+  case Op::Ge: return v >= t.value;
-+  case Op::Le: return v <= t.value;
-+  case Op::Gt: return v > t.value;
-+  case Op::Lt: return v < t.value;
-+  case Op::And: return (v & t.value) != 0;
-+  }
-+  return false;
++  return Compare(t.op, v, t.value);
 +}
 +
 +std::string Trim(const std::string& s)
@@ -885,11 +974,15 @@
 +    }
 +    return true;
 +  }
-+  if (kind == "mem8" || kind == "mem16" || kind == "mem32")
++  if (kind == "mem8" || kind == "mem16" || kind == "mem32" || kind == "slot8" || kind == "slot16" ||
++      kind == "slot32")
 +  {
++    // mem: ADDR is a guest address. slot: OFF is an offset inside the save slot in use (bounds checked).
 +    std::string addr, op, value;
 +    in >> addr >> op >> value;
-+    t->size = kind == "mem8" ? 1 : kind == "mem16" ? 2 : 4;
++    const bool slot = kind[0] == 's';
++    t->kind = slot ? Term::Slot : Term::Mem;
++    t->size = kind.back() == '8' ? 1 : kind.back() == '6' ? 2 : 4;
 +    t->addr = std::strtoul(addr.c_str(), nullptr, 0);
 +    t->value = std::strtoul(value.c_str(), nullptr, 0);
 +    if (op == "==") t->op = Op::Eq;
@@ -900,7 +993,39 @@
 +    else if (op == "<") t->op = Op::Lt;
 +    else if (op == "&") t->op = Op::And;
 +    else return false;
-+    return !value.empty();
++    return !addr.empty() && !value.empty() && (!slot || t->addr + t->size <= SLOT_SIZE);
++  }
++  if (kind == "stat")
++  {
++    // stat ID [MIN]: the game's own counter (stats page) is at least MIN (1)
++    std::string id, min;
++    in >> id >> min;
++    t->kind = Term::Stat;
++    t->stat = static_cast<s32>(std::strtol(id.c_str(), nullptr, 10));
++    t->value = min.empty() ? 1 : std::strtoul(min.c_str(), nullptr, 0);
++    const s32 s = t->stat;
++    return !id.empty() && ((s >= 1 && s <= 20) || (s >= -100 && s <= -98) || s == -200 || s == -199);
++  }
++  if (kind == "brtime")
++  {
++    // brtime MODE GRADE MAXSEC: the best Battle Royale time of that mode (0 Normal, 1 Advanced, 2 EX) and grade
++    // (0 GX, 1 C to 4 S) is set and at most MAXSEC seconds
++    std::string mode, grade, sec;
++    in >> mode >> grade >> sec;
++    t->kind = Term::BrTime;
++    t->a = std::strtoul(mode.c_str(), nullptr, 10);
++    t->b = std::strtoul(grade.c_str(), nullptr, 10);
++    t->seconds = std::strtod(sec.c_str(), nullptr);
++    return !sec.empty() && t->a < 3 && t->b < 5 && t->seconds > 0;
++  }
++  if (kind == "playtime")
++  {
++    // playtime SECONDS: the save has been played at least that long (the game refreshes it when it saves)
++    std::string sec;
++    in >> sec;
++    t->kind = Term::Play;
++    t->seconds = std::strtod(sec.c_str(), nullptr);
++    return !sec.empty() && t->seconds > 0;
 +  }
 +  return false;
 +}
@@ -1132,7 +1257,10 @@
 +  std::vector<Item> items;
 +  for (const Entry& e : s_entries)
 +    if (s_sets[e.set].enabled)
++    {
 +      items.push_back(e.item);
++      items.back().set = s_sets[e.set].title;
++    }
 +  return items;
 +}
 +
@@ -1205,7 +1333,7 @@
 +}  // namespace moderngekko::achievements
 --- /dev/null
 +++ b/src/runtime/rumble_achievements.hpp
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,85 @@
 +// RumbleRecomp: achievements, our own. Conditions on the game's memory, checked while it runs; no network,
 +// no account. RR_ACHIEVEMENTS (set by the launcher) names a folder of sets, one text file per set; a single
 +// file works as one set (main.txt is listed first, the others by name). In a set file, lines starting with "@"
@@ -1224,13 +1352,24 @@
 +// dragon, dark, steel, normal).
 +//
 +// A condition is one or more terms separated by ";" (all must hold); "|" separates alternatives (any group holds):
-+//   count A B C D [N]            the game's progress table (see rumble_achievements.cpp): start count >= N (1)
-+//   flag A B C D MASK            the same table entry: any bit of MASK set (1 is open to play, 2 has been played)
++//   count A B C D [N]            the game's progress table (see rumble_achievements.cpp): count on that floor >= N (1)
++//   flag A B C D MASK            the same table entry: any bit of MASK set (1 and 2 are both set when the floor is left by its warp)
 +//   dex LIST [LEVEL [MIN]]       the Collection screen: at least MIN (all) of the species in LIST (dex numbers, as in
 +//                                "10" or "1-12,25") are at LEVEL (3 befriended, 2 defeated, 1 seen) or more
 +//   shiny LIST [MIN]             at least MIN (1) of the species in LIST have a shiny form befriended
 +//   defeats LIST [MIN]           the species in LIST have been defeated MIN (1) times in all, added together
 +//   mem8|mem16|mem32 ADDR OP V   a live value at a guest address; OP is == != >= <= > < or & (any bit of V)
++//   slot8|slot16|slot32 OFF OP V the same, at an offset inside the save slot in use (OFF below 0x1360)
++//   stat ID [MIN]                one of the game's own counters (its stats page) is at least MIN (1): ids 1 to 20,
++//                                -100 to -98, -200 (defeated) and -199 (befriended)
++//   brtime MODE GRADE MAXSEC     the best Battle Royale time for MODE (0 Normal, 1 Advanced, 2 EX) and GRADE (0 GX,
++//                                1 C, 2 B, 3 A, 4 S) is set and at most MAXSEC seconds
++//   playtime SECONDS             the save has been played at least that long (refreshed when the game saves)
++//
++// The progress table: A is the mode (0 Normal, 1 Advanced, 2 EX), B the grade (0 GX on Weekend only, 1 C to 4 S),
++// C the stage (0 hub, 1 Silent Forest, 2 Bright Beach, 3 Eternal Tower, 4 Windy Prairie, 5 Rocky Cave, 6 Fiery
++// Furnace, 7 Battle Royale), D the floor from 1. The count is how many times that floor was left by its warp, so a
++// stage is cleared when the count on its last floor is 1 or more (the Battle Royale battle floor, D 2, counts wins).
 +//
 +// Beside the save states of each version the game keeps achievements.txt (unlocks, which are never taken back
 +// except by a reset) and achievement_sets.txt (which sets are on); one folder up, achievement_options.txt holds
@@ -1248,6 +1387,7 @@
 +  std::string id, title, text;
 +  bool unlocked = false;
 +  std::string icon;
++  std::string set;  // title of the set it belongs to (filled in by Snapshot)
 +};
 +
 +struct SetInfo

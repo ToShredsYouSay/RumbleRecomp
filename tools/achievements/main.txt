@@ -1,79 +1,83 @@
 @title Main set
 @default on
 
-# One achievement per line, fields separated by tabs: id, title, description, condition.
+# One achievement per line, fields separated by tabs: id, title, description, condition, icon.
 # Conditions and icons are documented in third_party/ModernGekko/src/runtime/rumble_achievements.hpp.
 #
-# "count" and "flag" read the game's progress table: A 0 is the Normal tier, B looks like the number of players
-# (1 for solo play), C 7 is the Battle Royale, and D is its rank (1 is C, 2 is B, 3 is A). The game opens a rank
-# when you win the one before it, so a rank counts as cleared when the next rank's entry is open (flag mask 1).
-# The count in each entry goes up when a battle starts, not when it is cleared.
+# The game's progress table, as read by "count" and "flag": A is the mode (0 Normal, 1 Advanced, 2 EX), B the grade
+# (1 is Rank C to 4 is Rank S; 0 is GX, Weekend only), C the stage (1 Silent Forest, 2 Bright Beach, 3 Eternal Tower,
+# 4 Windy Prairie, 5 Rocky Cave, 6 Fiery Furnace, 7 Battle Royale), D the floor from 1. The count on a floor is how
+# many times it was left by its warp, so a stage is cleared when its LAST floor has a count of 1 or more. Last floors:
+# Rank C 5, Rank B 6, Rank A 6, Rank S 6 (Normal and Advanced alike). The Battle Royale has two floors a grade (the
+# lobby, then the battle); the count on D 2 is the number of wins.
+# Proven against a real save: the Rank C stages and the Rank B Silent Forest, Bright Beach, and Eternal Tower, and
+# the first Royale win. Read from the game's data but not yet seen in a save: Rank A and S floor counts, everything
+# in Advanced mode, and the EX rounds.
 #
-# Areas: B is the rank (1 is C, 2 is B, 3 is A, 4 is S), C is the area in the game's order (1 Silent Forest to 6
-# Eternal Tower), D is the floor. Rank C has five floors and Rank B six, the last one being the boss. The game keeps no
-# record of a boss being beaten, so Rank C and B unlock when the boss floor has been entered. Rank A and S unlock on
-# entering the first floor of that rank (their floor counts have not been seen in a save yet).
+# The EX Battle Royale is not floor based. The save keeps the EX round reached in a byte (slot + 0x12FA: round 1 to 4)
+# and the highest mode in another (slot + 0x15: 2 is EX open, 3 is EX finished), so round r is cleared when the
+# round byte is above r, or when EX is finished. Round 4 is told by EX being finished. Unproven (no EX save yet).
 #
-# Not seen in any save yet, so these follow the pattern (winning a rank opens the next entry) and are unproven: the
-# Rank S Royale (D5, or the Another tier opening, A1) and the Another tier (A 1: its Rank C to S royales, and EX
-# opening as A 2), the Another areas (A 1) and the EX stages (A 2, stage k clears when D k+1 opens).
-royale_c	Rank C Royale	Clear the Normal Rank C Battle Royale	flag 0 1 7 2 1	crown:C
-royale_b	Rank B Royale	Clear the Normal Rank B Battle Royale	flag 0 1 7 3 1	crown:B
-royale_a	Rank A Royale	Clear the Normal Rank A Battle Royale	flag 0 1 7 4 1	crown:A
-royale_s	Rank S Royale	Clear the Normal Rank S Battle Royale	flag 0 1 7 5 1 | flag 1 1 7 1 1	crown:S
-forest_c	Silent Forest Rank C	Reach the boss at the top of Silent Forest, Rank C	count 0 1 1 5	rank:C
-prairie_c	Windy Prairie Rank C	Reach the boss at the top of Windy Prairie, Rank C	count 0 1 2 5	rank:C
-cave_c	Rocky Cave Rank C	Reach the boss at the top of Rocky Cave, Rank C	count 0 1 3 5	rank:C
-furnace_c	Fiery Furnace Rank C	Reach the boss at the top of Fiery Furnace, Rank C	count 0 1 4 5	rank:C
-beach_c	Bright Beach Rank C	Reach the boss at the top of Bright Beach, Rank C	count 0 1 5 5	rank:C
-tower_c	Eternal Tower Rank C	Reach the boss at the top of Eternal Tower, Rank C	count 0 1 6 5	rank:C
-forest_b	Silent Forest Rank B	Reach the boss at the top of Silent Forest, Rank B	count 0 2 1 6	rank:B
-prairie_b	Windy Prairie Rank B	Reach the boss at the top of Windy Prairie, Rank B	count 0 2 2 6	rank:B
-cave_b	Rocky Cave Rank B	Reach the boss at the top of Rocky Cave, Rank B	count 0 2 3 6	rank:B
-furnace_b	Fiery Furnace Rank B	Reach the boss at the top of Fiery Furnace, Rank B	count 0 2 4 6	rank:B
-beach_b	Bright Beach Rank B	Reach the boss at the top of Bright Beach, Rank B	count 0 2 5 6	rank:B
-tower_b	Eternal Tower Rank B	Reach the boss at the top of Eternal Tower, Rank B	count 0 2 6 6	rank:B
-another_royale_c	Another Rank C Royale	Clear the Another Rank C Battle Royale	flag 1 1 7 2 1	crown:C
-another_royale_b	Another Rank B Royale	Clear the Another Rank B Battle Royale	flag 1 1 7 3 1	crown:B
-another_royale_a	Another Rank A Royale	Clear the Another Rank A Battle Royale	flag 1 1 7 4 1	crown:A
-another_royale_s	Another Rank S Royale	Clear the Another Rank S Battle Royale	flag 1 1 7 5 1 | flag 2 1 7 1 1	crown:S
-forest_a	Silent Forest Rank A	Step up to Rank A in Silent Forest	count 0 3 1 1	rank:A
-prairie_a	Windy Prairie Rank A	Step up to Rank A in Windy Prairie	count 0 3 2 1	rank:A
-cave_a	Rocky Cave Rank A	Step up to Rank A in Rocky Cave	count 0 3 3 1	rank:A
-furnace_a	Fiery Furnace Rank A	Step up to Rank A in Fiery Furnace	count 0 3 4 1	rank:A
-beach_a	Bright Beach Rank A	Step up to Rank A in Bright Beach	count 0 3 5 1	rank:A
-tower_a	Eternal Tower Rank A	Step up to Rank A in Eternal Tower	count 0 3 6 1	rank:A
-forest_s	Silent Forest Rank S	Step up to Rank S in Silent Forest	count 0 4 1 1	rank:S
-prairie_s	Windy Prairie Rank S	Step up to Rank S in Windy Prairie	count 0 4 2 1	rank:S
-cave_s	Rocky Cave Rank S	Step up to Rank S in Rocky Cave	count 0 4 3 1	rank:S
-furnace_s	Fiery Furnace Rank S	Step up to Rank S in Fiery Furnace	count 0 4 4 1	rank:S
-beach_s	Bright Beach Rank S	Step up to Rank S in Bright Beach	count 0 4 5 1	rank:S
-tower_s	Eternal Tower Rank S	Step up to Rank S in Eternal Tower	count 0 4 6 1	rank:S
-another_forest_c	Another Silent Forest Rank C	Reach Rank C in Silent Forest in Another mode	count 1 1 1 1	rank:C
-another_prairie_c	Another Windy Prairie Rank C	Reach Rank C in Windy Prairie in Another mode	count 1 1 2 1	rank:C
-another_cave_c	Another Rocky Cave Rank C	Reach Rank C in Rocky Cave in Another mode	count 1 1 3 1	rank:C
-another_furnace_c	Another Fiery Furnace Rank C	Reach Rank C in Fiery Furnace in Another mode	count 1 1 4 1	rank:C
-another_beach_c	Another Bright Beach Rank C	Reach Rank C in Bright Beach in Another mode	count 1 1 5 1	rank:C
-another_tower_c	Another Eternal Tower Rank C	Reach Rank C in Eternal Tower in Another mode	count 1 1 6 1	rank:C
-another_forest_b	Another Silent Forest Rank B	Reach Rank B in Silent Forest in Another mode	count 1 2 1 1	rank:B
-another_prairie_b	Another Windy Prairie Rank B	Reach Rank B in Windy Prairie in Another mode	count 1 2 2 1	rank:B
-another_cave_b	Another Rocky Cave Rank B	Reach Rank B in Rocky Cave in Another mode	count 1 2 3 1	rank:B
-another_furnace_b	Another Fiery Furnace Rank B	Reach Rank B in Fiery Furnace in Another mode	count 1 2 4 1	rank:B
-another_beach_b	Another Bright Beach Rank B	Reach Rank B in Bright Beach in Another mode	count 1 2 5 1	rank:B
-another_tower_b	Another Eternal Tower Rank B	Reach Rank B in Eternal Tower in Another mode	count 1 2 6 1	rank:B
-another_forest_a	Another Silent Forest Rank A	Reach Rank A in Silent Forest in Another mode	count 1 3 1 1	rank:A
-another_prairie_a	Another Windy Prairie Rank A	Reach Rank A in Windy Prairie in Another mode	count 1 3 2 1	rank:A
-another_cave_a	Another Rocky Cave Rank A	Reach Rank A in Rocky Cave in Another mode	count 1 3 3 1	rank:A
-another_furnace_a	Another Fiery Furnace Rank A	Reach Rank A in Fiery Furnace in Another mode	count 1 3 4 1	rank:A
-another_beach_a	Another Bright Beach Rank A	Reach Rank A in Bright Beach in Another mode	count 1 3 5 1	rank:A
-another_tower_a	Another Eternal Tower Rank A	Reach Rank A in Eternal Tower in Another mode	count 1 3 6 1	rank:A
-another_forest_s	Another Silent Forest Rank S	Reach Rank S in Silent Forest in Another mode	count 1 4 1 1	rank:S
-another_prairie_s	Another Windy Prairie Rank S	Reach Rank S in Windy Prairie in Another mode	count 1 4 2 1	rank:S
-another_cave_s	Another Rocky Cave Rank S	Reach Rank S in Rocky Cave in Another mode	count 1 4 3 1	rank:S
-another_furnace_s	Another Fiery Furnace Rank S	Reach Rank S in Fiery Furnace in Another mode	count 1 4 4 1	rank:S
-another_beach_s	Another Bright Beach Rank S	Reach Rank S in Bright Beach in Another mode	count 1 4 5 1	rank:S
-another_tower_s	Another Eternal Tower Rank S	Reach Rank S in Eternal Tower in Another mode	count 1 4 6 1	rank:S
-ex_1	EX Battle Royale 1	Clear stage 1 of the EX Battle Royale	flag 2 1 7 2 1	rank:EX
-ex_2	EX Battle Royale 2	Clear stage 2 of the EX Battle Royale	flag 2 1 7 3 1	rank:EX
-ex_3	EX Battle Royale 3	Clear stage 3 of the EX Battle Royale	flag 2 1 7 4 1	rank:EX
-ex_4	EX Battle Royale 4	Clear stage 4 of the EX Battle Royale	flag 2 1 7 5 1	rank:EX
+# Entries ending in _2 replace earlier ones that read the wrong stage or fired on the first floor; their older ids
+# are no longer in the list, and the new ones are checked against the save when the game starts.
+
+royale_c	Rank C Royale	Clear the Normal Rank C Battle Royale	count 0 1 7 2 1	crown:C
+royale_b_2	Rank B Royale	Clear the Normal Rank B Battle Royale	count 0 2 7 2 1	crown:B
+royale_a_2	Rank A Royale	Clear the Normal Rank A Battle Royale	count 0 3 7 2 1	crown:A
+royale_s_2	Rank S Royale	Clear the Normal Rank S Battle Royale	count 0 4 7 2 1	crown:S
+forest_c	Silent Forest Rank C	Clear Silent Forest at Rank C	count 0 1 1 5	rank:C
+beach_c_2	Bright Beach Rank C	Clear Bright Beach at Rank C	count 0 1 2 5	rank:C
+tower_c_2	Eternal Tower Rank C	Clear Eternal Tower at Rank C	count 0 1 3 5	rank:C
+prairie_c_2	Windy Prairie Rank C	Clear Windy Prairie at Rank C	count 0 1 4 5	rank:C
+cave_c_2	Rocky Cave Rank C	Clear Rocky Cave at Rank C	count 0 1 5 5	rank:C
+furnace_c_2	Fiery Furnace Rank C	Clear Fiery Furnace at Rank C	count 0 1 6 5	rank:C
+forest_b	Silent Forest Rank B	Clear Silent Forest at Rank B	count 0 2 1 6	rank:B
+beach_b_2	Bright Beach Rank B	Clear Bright Beach at Rank B	count 0 2 2 6	rank:B
+tower_b_2	Eternal Tower Rank B	Clear Eternal Tower at Rank B	count 0 2 3 6	rank:B
+prairie_b_2	Windy Prairie Rank B	Clear Windy Prairie at Rank B	count 0 2 4 6	rank:B
+cave_b_2	Rocky Cave Rank B	Clear Rocky Cave at Rank B	count 0 2 5 6	rank:B
+furnace_b_2	Fiery Furnace Rank B	Clear Fiery Furnace at Rank B	count 0 2 6 6	rank:B
+forest_a_2	Silent Forest Rank A	Clear Silent Forest at Rank A	count 0 3 1 6	rank:A
+beach_a_2	Bright Beach Rank A	Clear Bright Beach at Rank A	count 0 3 2 6	rank:A
+tower_a_2	Eternal Tower Rank A	Clear Eternal Tower at Rank A	count 0 3 3 6	rank:A
+prairie_a_2	Windy Prairie Rank A	Clear Windy Prairie at Rank A	count 0 3 4 6	rank:A
+cave_a_2	Rocky Cave Rank A	Clear Rocky Cave at Rank A	count 0 3 5 6	rank:A
+furnace_a_2	Fiery Furnace Rank A	Clear Fiery Furnace at Rank A	count 0 3 6 6	rank:A
+forest_s_2	Silent Forest Rank S	Clear Silent Forest at Rank S	count 0 4 1 6	rank:S
+beach_s_2	Bright Beach Rank S	Clear Bright Beach at Rank S	count 0 4 2 6	rank:S
+tower_s_2	Eternal Tower Rank S	Clear Eternal Tower at Rank S	count 0 4 3 6	rank:S
+prairie_s_2	Windy Prairie Rank S	Clear Windy Prairie at Rank S	count 0 4 4 6	rank:S
+cave_s_2	Rocky Cave Rank S	Clear Rocky Cave at Rank S	count 0 4 5 6	rank:S
+furnace_s_2	Fiery Furnace Rank S	Clear Fiery Furnace at Rank S	count 0 4 6 6	rank:S
+advanced_royale_c	Advanced Rank C Royale	Clear the Advanced Rank C Battle Royale	count 1 1 7 2 1	crown:C
+advanced_royale_b	Advanced Rank B Royale	Clear the Advanced Rank B Battle Royale	count 1 2 7 2 1	crown:B
+advanced_royale_a	Advanced Rank A Royale	Clear the Advanced Rank A Battle Royale	count 1 3 7 2 1	crown:A
+advanced_royale_s	Advanced Rank S Royale	Clear the Advanced Rank S Battle Royale	count 1 4 7 2 1	crown:S
+advanced_forest_c	Advanced Silent Forest Rank C	Clear Silent Forest at Rank C in Advanced mode	count 1 1 1 5	rank:C
+advanced_beach_c	Advanced Bright Beach Rank C	Clear Bright Beach at Rank C in Advanced mode	count 1 1 2 5	rank:C
+advanced_tower_c	Advanced Eternal Tower Rank C	Clear Eternal Tower at Rank C in Advanced mode	count 1 1 3 5	rank:C
+advanced_prairie_c	Advanced Windy Prairie Rank C	Clear Windy Prairie at Rank C in Advanced mode	count 1 1 4 5	rank:C
+advanced_cave_c	Advanced Rocky Cave Rank C	Clear Rocky Cave at Rank C in Advanced mode	count 1 1 5 5	rank:C
+advanced_furnace_c	Advanced Fiery Furnace Rank C	Clear Fiery Furnace at Rank C in Advanced mode	count 1 1 6 5	rank:C
+advanced_forest_b	Advanced Silent Forest Rank B	Clear Silent Forest at Rank B in Advanced mode	count 1 2 1 6	rank:B
+advanced_beach_b	Advanced Bright Beach Rank B	Clear Bright Beach at Rank B in Advanced mode	count 1 2 2 6	rank:B
+advanced_tower_b	Advanced Eternal Tower Rank B	Clear Eternal Tower at Rank B in Advanced mode	count 1 2 3 6	rank:B
+advanced_prairie_b	Advanced Windy Prairie Rank B	Clear Windy Prairie at Rank B in Advanced mode	count 1 2 4 6	rank:B
+advanced_cave_b	Advanced Rocky Cave Rank B	Clear Rocky Cave at Rank B in Advanced mode	count 1 2 5 6	rank:B
+advanced_furnace_b	Advanced Fiery Furnace Rank B	Clear Fiery Furnace at Rank B in Advanced mode	count 1 2 6 6	rank:B
+advanced_forest_a	Advanced Silent Forest Rank A	Clear Silent Forest at Rank A in Advanced mode	count 1 3 1 6	rank:A
+advanced_beach_a	Advanced Bright Beach Rank A	Clear Bright Beach at Rank A in Advanced mode	count 1 3 2 6	rank:A
+advanced_tower_a	Advanced Eternal Tower Rank A	Clear Eternal Tower at Rank A in Advanced mode	count 1 3 3 6	rank:A
+advanced_prairie_a	Advanced Windy Prairie Rank A	Clear Windy Prairie at Rank A in Advanced mode	count 1 3 4 6	rank:A
+advanced_cave_a	Advanced Rocky Cave Rank A	Clear Rocky Cave at Rank A in Advanced mode	count 1 3 5 6	rank:A
+advanced_furnace_a	Advanced Fiery Furnace Rank A	Clear Fiery Furnace at Rank A in Advanced mode	count 1 3 6 6	rank:A
+advanced_forest_s	Advanced Silent Forest Rank S	Clear Silent Forest at Rank S in Advanced mode	count 1 4 1 6	rank:S
+advanced_beach_s	Advanced Bright Beach Rank S	Clear Bright Beach at Rank S in Advanced mode	count 1 4 2 6	rank:S
+advanced_tower_s	Advanced Eternal Tower Rank S	Clear Eternal Tower at Rank S in Advanced mode	count 1 4 3 6	rank:S
+advanced_prairie_s	Advanced Windy Prairie Rank S	Clear Windy Prairie at Rank S in Advanced mode	count 1 4 4 6	rank:S
+advanced_cave_s	Advanced Rocky Cave Rank S	Clear Rocky Cave at Rank S in Advanced mode	count 1 4 5 6	rank:S
+advanced_furnace_s	Advanced Fiery Furnace Rank S	Clear Fiery Furnace at Rank S in Advanced mode	count 1 4 6 6	rank:S
+ex_1_2	EX Battle Royale 1	Clear round 1 of the EX Battle Royale	slot8 0x15 >= 2; slot8 0x12FA >= 2 | slot8 0x15 == 3	rank:EX
+ex_2_2	EX Battle Royale 2	Clear round 2 of the EX Battle Royale	slot8 0x15 >= 2; slot8 0x12FA >= 3 | slot8 0x15 == 3	rank:EX
+ex_3_2	EX Battle Royale 3	Clear round 3 of the EX Battle Royale	slot8 0x15 >= 2; slot8 0x12FA >= 4 | slot8 0x15 == 3	rank:EX
+ex_4_2	EX Battle Royale 4	Clear round 4 of the EX Battle Royale	slot8 0x15 == 3	rank:EX

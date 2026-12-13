@@ -1,0 +1,164 @@
+--- a/GXRuntime/include/core/cpu.h
++++ b/GXRuntime/include/core/cpu.h
+@@ -200,7 +200,7 @@
+         cpu->reserve_valid = false;
+ }
+ 
+-static GXRUNTIME_ALWAYS_INLINE u64 mem_read64(CPUState* cpu, u32 addr) {
++static GXRUNTIME_ALWAYS_INLINE u64 rr_ref_read64(CPUState* cpu, u32 addr) {
+     u8* ptr = get_ram_ptr(cpu, addr, 8, NULL);
+     if (ptr == NULL) {
+         if (cpu->external_read)
+@@ -210,7 +210,7 @@
+     return read_be64(ptr);
+ }
+ 
+-static GXRUNTIME_ALWAYS_INLINE void mem_write64(CPUState* cpu, u32 addr, u64 value) {
++static GXRUNTIME_ALWAYS_INLINE void rr_ref_write64(CPUState* cpu, u32 addr, u64 value) {
+     u32 offset;
+     u8* ptr = get_ram_ptr(cpu, addr, 8, &offset);
+     if (ptr == NULL) {
+@@ -224,7 +224,7 @@
+     write_be64(ptr, value);
+ }
+ 
+-static GXRUNTIME_ALWAYS_INLINE u32 mem_read32(CPUState* cpu, u32 addr) {
++static GXRUNTIME_ALWAYS_INLINE u32 rr_ref_read32(CPUState* cpu, u32 addr) {
+     u8* ptr = get_ram_ptr(cpu, addr, 4, NULL);
+     if (ptr == NULL) {
+         if (cpu->external_read)
+@@ -234,7 +234,7 @@
+     return read_be32(ptr);
+ }
+ 
+-static GXRUNTIME_ALWAYS_INLINE void mem_write32(CPUState* cpu, u32 addr, u32 value) {
++static GXRUNTIME_ALWAYS_INLINE void rr_ref_write32(CPUState* cpu, u32 addr, u32 value) {
+     u32 offset;
+     u8* ptr = get_ram_ptr(cpu, addr, 4, &offset);
+     if (ptr == NULL) {
+@@ -248,7 +248,7 @@
+     write_be32(ptr, value);
+ }
+ 
+-static GXRUNTIME_ALWAYS_INLINE u16 mem_read16(CPUState* cpu, u32 addr) {
++static GXRUNTIME_ALWAYS_INLINE u16 rr_ref_read16(CPUState* cpu, u32 addr) {
+     u8* ptr = get_ram_ptr(cpu, addr, 2, NULL);
+     if (ptr == NULL) {
+         if (cpu->external_read)
+@@ -258,7 +258,7 @@
+     return read_be16(ptr);
+ }
+ 
+-static GXRUNTIME_ALWAYS_INLINE void mem_write16(CPUState* cpu, u32 addr, u16 value) {
++static GXRUNTIME_ALWAYS_INLINE void rr_ref_write16(CPUState* cpu, u32 addr, u16 value) {
+     u32 offset;
+     u8* ptr = get_ram_ptr(cpu, addr, 2, &offset);
+     if (ptr == NULL) {
+@@ -272,7 +272,7 @@
+     write_be16(ptr, value);
+ }
+ 
+-static GXRUNTIME_ALWAYS_INLINE u8 mem_read8(CPUState* cpu, u32 addr) {
++static GXRUNTIME_ALWAYS_INLINE u8 rr_ref_read8(CPUState* cpu, u32 addr) {
+     u8* ptr = get_ram_ptr(cpu, addr, 1, NULL);
+     if (ptr == NULL) {
+         if (cpu->external_read)
+@@ -282,7 +282,7 @@
+     return *ptr;
+ }
+ 
+-static GXRUNTIME_ALWAYS_INLINE void mem_write8(CPUState* cpu, u32 addr, u8 value) {
++static GXRUNTIME_ALWAYS_INLINE void rr_ref_write8(CPUState* cpu, u32 addr, u8 value) {
+     u32 offset;
+     u8* ptr = get_ram_ptr(cpu, addr, 1, &offset);
+     if (ptr == NULL) {
+@@ -295,6 +295,69 @@
+     if (g_mem_write_journal && offset != (u32)-1) g_mem_write_journal(offset, 1, g_mem_write_journal_user);
+     *ptr = value;
+ }
++
++
++/* --- Memory access fast path (RumbleRecomp) ---------------------------------
++ * Reference implementation (the rr_ref_* functions above): MEM2 range check, then MEM1 range check, then
++ * the reservation and journal bookkeeping on stores.
++ * Fast path below: MEM1 is tested first with one unsigned compare (MEM1 and MEM2 cannot overlap, so the
++ * order does not change which accesses hit which region), the non-NULL checks on the two RAM pointers are
++ * gone (the runtime always supplies them), and stores do the reservation and journal bookkeeping with two
++ * plain flag tests (a reservation is rarely held and the journal is only installed by lockstep). Everything else (MEM2, MMIO, locked cache, wrap-around, accesses that straddle the end of a
++ * region) goes through rr_mem_*_slow, which is the reference implementation, out of line in cpu.c.
++ * Compile with -DRR_MEM_REFERENCE to get the reference path everywhere (A/B builds). */
++#define RR_LIKELY(x) __builtin_expect(!!(x), 1)
++#define RR_UNLIKELY(x) __builtin_expect(!!(x), 0)
++
++u64 rr_mem_read64_slow(CPUState* cpu, u32 addr);
++u32 rr_mem_read32_slow(CPUState* cpu, u32 addr);
++u16 rr_mem_read16_slow(CPUState* cpu, u32 addr);
++u8 rr_mem_read8_slow(CPUState* cpu, u32 addr);
++void rr_mem_write64_slow(CPUState* cpu, u32 addr, u64 value);
++void rr_mem_write32_slow(CPUState* cpu, u32 addr, u32 value);
++void rr_mem_write16_slow(CPUState* cpu, u32 addr, u16 value);
++void rr_mem_write8_slow(CPUState* cpu, u32 addr, u8 value);
++
++#ifdef RR_MEM_REFERENCE
++#define mem_read64 rr_ref_read64
++#define mem_read32 rr_ref_read32
++#define mem_read16 rr_ref_read16
++#define mem_read8 rr_ref_read8
++#define mem_write64 rr_ref_write64
++#define mem_write32 rr_ref_write32
++#define mem_write16 rr_ref_write16
++#define mem_write8 rr_ref_write8
++#else
++/* offset into MEM1 of the (cached or uncached) address; huge for anything outside MEM1 */
++#define RR_MEM1_OFFSET(addr) (((addr) & ~0x40000000u) - 0x80000000u)
++
++#define RR_DEFINE_MEM_ACCESS(N, TYPE, SIZE, RD, WR)                                                      \
++static GXRUNTIME_ALWAYS_INLINE TYPE mem_read##N(CPUState* cpu, u32 addr) {                               \
++    u32 offset = RR_MEM1_OFFSET(addr);                                                                   \
++    if (RR_LIKELY(offset <= cpu->ram_size - (SIZE)))                                                     \
++        return RD(cpu->ram + offset);                                                                    \
++    return rr_mem_read##N##_slow(cpu, addr);                                                             \
++}                                                                                                        \
++static GXRUNTIME_ALWAYS_INLINE void mem_write##N(CPUState* cpu, u32 addr, TYPE value) {                  \
++    u32 offset = RR_MEM1_OFFSET(addr);                                                                   \
++    if (RR_LIKELY(offset <= cpu->ram_size - (SIZE))) {                                                   \
++        if (RR_UNLIKELY(cpu->reserve_valid))                                                            \
++            clear_matching_reservation(cpu, addr);                                                      \
++        if (RR_UNLIKELY(g_mem_write_journal))                                                           \
++            g_mem_write_journal(offset, (SIZE), g_mem_write_journal_user);                              \
++        WR(cpu->ram + offset, value);                                                                    \
++        return;                                                                                          \
++    }                                                                                                    \
++    rr_mem_write##N##_slow(cpu, addr, value);                                                            \
++}
++#define RR_RD8(p) (*(p))
++#define RR_WR8(p, v) (*(p) = (v))
++RR_DEFINE_MEM_ACCESS(64, u64, 8u, read_be64, write_be64)
++RR_DEFINE_MEM_ACCESS(32, u32, 4u, read_be32, write_be32)
++RR_DEFINE_MEM_ACCESS(16, u16, 2u, read_be16, write_be16)
++RR_DEFINE_MEM_ACCESS(8, u8, 1u, RR_RD8, RR_WR8)
++#undef RR_DEFINE_MEM_ACCESS
++#endif
+ 
+ #undef GXRUNTIME_ALWAYS_INLINE
+ 
+--- a/GXRuntime/src/core/cpu.c
++++ b/GXRuntime/src/core/cpu.c
+@@ -33,6 +33,17 @@
+     g_mem_write_journal_user = user;
+ }
+ 
++
++/* Out-of-line slow paths of the memory fast path in cpu.h: the reference implementation, unchanged. */
++u64 rr_mem_read64_slow(CPUState* cpu, u32 addr) { return rr_ref_read64(cpu, addr); }
++u32 rr_mem_read32_slow(CPUState* cpu, u32 addr) { return rr_ref_read32(cpu, addr); }
++u16 rr_mem_read16_slow(CPUState* cpu, u32 addr) { return rr_ref_read16(cpu, addr); }
++u8 rr_mem_read8_slow(CPUState* cpu, u32 addr) { return rr_ref_read8(cpu, addr); }
++void rr_mem_write64_slow(CPUState* cpu, u32 addr, u64 value) { rr_ref_write64(cpu, addr, value); }
++void rr_mem_write32_slow(CPUState* cpu, u32 addr, u32 value) { rr_ref_write32(cpu, addr, value); }
++void rr_mem_write16_slow(CPUState* cpu, u32 addr, u16 value) { rr_ref_write16(cpu, addr, value); }
++void rr_mem_write8_slow(CPUState* cpu, u32 addr, u8 value) { rr_ref_write8(cpu, addr, value); }
++
+ bool cpu_init(CPUState* cpu) {
+     memset(cpu, 0, sizeof(*cpu));
+ 

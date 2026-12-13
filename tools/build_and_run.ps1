@@ -30,6 +30,9 @@ switch ($Step) {
     #   git -C third_party\ModernGekko\vendor\dolphin apply ..\..\..\..\patches\moderngekko\0017-*.patch
     #   git -C third_party\ModernGekko\vendor\dolphin apply ..\..\..\..\patches\moderngekko\0022-*.patch
     #   git -C third_party\ModernGekko\vendor\dolphin apply ..\..\..\..\patches\moderngekko\0024-*.patch
+    #   git -C third_party\ModernGekko\vendor\dolphin apply ..\..\..\..\patches\moderngekko\0025-*.patch
+    #   git -C third_party\ModernGekko\vendor\dolphin apply ..\..\..\..\patches\moderngekko\0026-*.patch
+    #   git -C third_party\ModernGekko\vendor\dolphin apply ..\..\..\..\patches\moderngekko\0027-*.patch
     #   git -C third_party\ModernGekko apply ..\..\patches\moderngekko\0018-*.patch
     #   git -C third_party\ModernGekko apply ..\..\patches\moderngekko\0019-*.patch
     #   git -C third_party\ModernGekko apply ..\..\patches\moderngekko\0021-*.patch
@@ -42,6 +45,13 @@ switch ($Step) {
     # 0021: achievements (our own, offline): pop-ups and a menu page, conditions on game memory,
     # lists in tools\achievements.
     # 0024: the game window is DPI aware, fits the screen, and the pause menu can reset its size.
+    # 0025: cheaper CPU thread (runtime only, no module rebuild): GX gather pipe stores skip the GPFifo calls,
+    # the command processor burst path avoids a locked add and needless stores, and REL address lookups are skipped
+    # when the module has no REL modules. About 2 to 3 percent of the CPU thread in a busy fight.
+    # 0026: memory access fast path in GXRuntime cpu.h and cpu.c (compiled into every game module, so a module
+    # rebuild is needed and the kit stamp changes): MEM1 is tested first with one compare, the stores test the
+    # reservation and journal with plain flag tests, and everything else goes through out-of-line slow paths that
+    # are the old code. The kit PGO profiles were retrained for it. -DRR_MEM_REFERENCE gives the old path.
     # 0022/0023: the game window tracks focus, so keys and controllers are ignored while another window is
     # in front; runs driven by automation (tests) ignore focus loss.
     # 0013/0014: game window icon (configure with -DMODERNGEKKO_RUN_ICON=<repo>\tools\launcher.ico),

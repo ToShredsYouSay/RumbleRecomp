@@ -56,8 +56,8 @@ First run
 2. In "Game files", choose your original .wad. Optional: for Weekend Edition 1.5, download its patch
    files yourself from the Weekend Edition release page (and PATCH1 from its own page) and choose them too.
    Press "Set up".
-3. Press Play. Each version is built for your PC the first time (about 20-40 minutes, once).
-   Later updates only rebuild what changed.
+3. Press Play. Each version is built for your PC the first time (about 20 to 40 minutes).
+   Some updates build it again once, and their release notes say so.
 
 Controls
 --------
@@ -105,7 +105,7 @@ code from RecompCore's GXRuntime (kit\\src, included as source).
 
 Apply order (git apply, from the repository named):
   ModernGekko:              0001 0005 0006 0009 0011 0013 0015 0016 0018 0019 0021 0023
-  vendor/dolphin:           0002 0004 0007 0010 0012 0014 0017 0022 0024
+  vendor/dolphin:           0002 0004 0007 0010 0012 0014 0017 0022 0024 0025 0026 0027
   vendor/dolphin/DolRecomp: 0003 0008 0020
 """
 

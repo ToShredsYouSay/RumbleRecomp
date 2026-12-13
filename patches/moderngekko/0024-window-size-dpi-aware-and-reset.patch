@@ -10,6 +10,15 @@
  #ifdef HAVE_WAYLAND
 --- a/Source/Core/DolphinNoGUI/PlatformWin32.cpp
 +++ b/Source/Core/DolphinNoGUI/PlatformWin32.cpp
+@@ -57,7 +57,7 @@
+   WindowSystemInfo GetWindowSystemInfo() const override;
+ 
+ private:
+-  static constexpr TCHAR WINDOW_CLASS_NAME[] = _T("DolphinNoGUI");
++  static constexpr TCHAR WINDOW_CLASS_NAME[] = _T("RumbleRecompWindow");
+ 
+   static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+ 
 @@ -68,6 +68,9 @@
    void SaveStateToStatesDirectory();
    void ToggleFullscreen();
@@ -86,10 +95,11 @@
 +  DefaultWindowRect(&win_x, &win_y, &win_w, &win_h);
    // RumbleRecomp: no WS_EX_CLIENTEDGE. Its sunken 3D border sits around the picture and fullscreen
    // (which only strips WS_OVERLAPPEDWINDOW) kept it, showing as a thin coloured frame on black frames.
-   m_hwnd = CreateWindowEx(0, WINDOW_CLASS_NAME, _T("Dolphin"), WS_OVERLAPPEDWINDOW,
+-  m_hwnd = CreateWindowEx(0, WINDOW_CLASS_NAME, _T("Dolphin"), WS_OVERLAPPEDWINDOW,
 -                          m_window_x < 0 ? CW_USEDEFAULT : m_window_x,
 -                          m_window_y < 0 ? CW_USEDEFAULT : m_window_y, m_window_width,
 -                          m_window_height, nullptr, nullptr, GetModuleHandle(nullptr), this);
++  m_hwnd = CreateWindowEx(0, WINDOW_CLASS_NAME, _T("RumbleRecomp"), WS_OVERLAPPEDWINDOW,
 +                          win_x, win_y, win_w, win_h, nullptr, nullptr, GetModuleHandle(nullptr), this);
    if (!m_hwnd)
    {
@@ -130,3 +140,17 @@
    case WM_RR_TOGGLE_FULLSCREEN:
      platform->ToggleFullscreen();
      return 0;
+--- a/Source/Core/VideoBackends/Vulkan/VulkanContext.cpp
++++ b/Source/Core/VideoBackends/Vulkan/VulkanContext.cpp
+@@ -234,9 +234,9 @@
+   VkApplicationInfo app_info = {};
+   app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+   app_info.pNext = nullptr;
+-  app_info.pApplicationName = "Dolphin Emulator";
++  app_info.pApplicationName = "RumbleRecomp";
+   app_info.applicationVersion = VK_MAKE_VERSION(5, 0, 0);
+-  app_info.pEngineName = "Dolphin Emulator";
++  app_info.pEngineName = "RumbleRecomp";
+   app_info.engineVersion = VK_MAKE_VERSION(5, 0, 0);
+   app_info.apiVersion = getAPIVersion();
+ 

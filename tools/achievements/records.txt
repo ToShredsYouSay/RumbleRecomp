@@ -1,0 +1,65 @@
+@title Battle records
+@default on
+
+# Ladders on the game's own counters (its stats page), the save's play time, and the best Battle Royale time.
+# "stat ID MIN": ids 6 longest combo, 3 super-effective hits, 7 biggest hit dealt, 10 Battle Royale wins, 9 stages
+# cleared, 5 wobbly Pokes defeated, 17 moves taught, 16 recruited, -100 Pokes switched, -98 total earned, -199
+# befriended. The counters are saved when the game saves (a map change or so), so they can trail live play by a
+# little. Ids 16 and 17 only exist after first use; until then they read as 0. Proven against a real save: ids 3, 5, 6,
+# 7, 9, 10, -100, -98, -199, the play time, and the Rank C best time. Unproven: ids 16 and 17 (absent in that save).
+# "brtime MODE GRADE SECONDS": best time of Normal (0) Rank C (1), a clear is proven by a time being set at all.
+# Same in every version.
+
+combo_10	Combo of 10	Land a combo of 10 hits	stat 6 10	flame
+combo_20	Combo of 20	Land a combo of 20 hits	stat 6 20	flame
+combo_30	Combo of 30	Land a combo of 30 hits	stat 6 30	flame
+combo_50	Combo of 50	Land a combo of 50 hits	stat 6 50	flame
+combo_100	Combo of 100	Land a combo of 100 hits	stat 6 100	flame
+combo_200	Combo of 200	Land a combo of 200 hits	stat 6 200	flame
+effective_100	100 super-effective hits	Land 100 super-effective hits in all	stat 3 100	star
+effective_500	500 super-effective hits	Land 500 super-effective hits in all	stat 3 500	star
+effective_2000	2000 super-effective hits	Land 2000 super-effective hits in all	stat 3 2000	star
+effective_5000	5000 super-effective hits	Land 5000 super-effective hits in all	stat 3 5000	star
+bigdmg_100	A hit of 100	Deal 100 damage with a single hit	stat 7 100	flame
+bigdmg_250	A hit of 250	Deal 250 damage with a single hit	stat 7 250	flame
+bigdmg_500	A hit of 500	Deal 500 damage with a single hit	stat 7 500	flame
+bigdmg_999	A hit of 999	Deal 999 damage with a single hit	stat 7 999	flame
+royale_wins_1	1 Royale wins	Win 1 Battle Royales in all	stat 10 1	crown
+royale_wins_5	5 Royale wins	Win 5 Battle Royales in all	stat 10 5	crown
+royale_wins_10	10 Royale wins	Win 10 Battle Royales in all	stat 10 10	crown
+royale_wins_25	25 Royale wins	Win 25 Battle Royales in all	stat 10 25	crown
+royale_wins_50	50 Royale wins	Win 50 Battle Royales in all	stat 10 50	crown
+stages_5	5 stages cleared	Clear 5 stages in all	stat 9 5	trophy
+stages_25	25 stages cleared	Clear 25 stages in all	stat 9 25	trophy
+stages_100	100 stages cleared	Clear 100 stages in all	stat 9 100	trophy
+stages_250	250 stages cleared	Clear 250 stages in all	stat 9 250	trophy
+wobbly_10	10 wobbly defeats	Defeat 10 wobbly Pokes in all	stat 5 10	star
+wobbly_50	50 wobbly defeats	Defeat 50 wobbly Pokes in all	stat 5 50	star
+wobbly_250	250 wobbly defeats	Defeat 250 wobbly Pokes in all	stat 5 250	star
+taught_1	1 moves taught	Teach 1 moves in all	stat 17 1	star
+taught_10	10 moves taught	Teach 10 moves in all	stat 17 10	star
+taught_50	50 moves taught	Teach 50 moves in all	stat 17 50	star
+recruited_1	1 recruited	Recruit 1 Pokes in all	stat 16 1	star
+recruited_10	10 recruited	Recruit 10 Pokes in all	stat 16 10	star
+recruited_50	50 recruited	Recruit 50 Pokes in all	stat 16 50	star
+befriended_10	10 befriended	Befriend 10 Pokes in all	stat -199 10	star
+befriended_25	25 befriended	Befriend 25 Pokes in all	stat -199 25	star
+befriended_50	50 befriended	Befriend 50 Pokes in all	stat -199 50	star
+befriended_100	100 befriended	Befriend 100 Pokes in all	stat -199 100	star
+befriended_250	250 befriended	Befriend 250 Pokes in all	stat -199 250	star
+befriended_500	500 befriended	Befriend 500 Pokes in all	stat -199 500	star
+switches_25	25 switches	Switch Pokes 25 times in all	stat -100 25	star
+switches_100	100 switches	Switch Pokes 100 times in all	stat -100 100	star
+switches_500	500 switches	Switch Pokes 500 times in all	stat -100 500	star
+earned_10000	10000 earned	Earn a total of 10000 (Total Earned on the stats page)	stat -98 10000	trophy
+earned_50000	50000 earned	Earn a total of 50000 (Total Earned on the stats page)	stat -98 50000	trophy
+earned_250000	250000 earned	Earn a total of 250000 (Total Earned on the stats page)	stat -98 250000	trophy
+play_1h	1 hour	Play for 1 hour (updates when the game saves)	playtime 3600	star
+play_5h	5 hours	Play for 5 hours (updates when the game saves)	playtime 18000	star
+play_10h	10 hours	Play for 10 hours (updates when the game saves)	playtime 36000	star
+play_25h	25 hours	Play for 25 hours (updates when the game saves)	playtime 90000	star
+play_50h	50 hours	Play for 50 hours (updates when the game saves)	playtime 180000	star
+play_100h	100 hours	Play for 100 hours (updates when the game saves)	playtime 360000	star
+royale_time_120	Royale in 120 seconds	Clear the Normal Rank C Battle Royale in 120 seconds or less	brtime 0 1 120	crown:C
+royale_time_90	Royale in 90 seconds	Clear the Normal Rank C Battle Royale in 90 seconds or less	brtime 0 1 90	crown:C
+royale_time_60	Royale in 60 seconds	Clear the Normal Rank C Battle Royale in 60 seconds or less	brtime 0 1 60	crown:C

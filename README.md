@@ -11,31 +11,28 @@ plays at full speed with modern extras such as widescreen, save states, and text
 
 ## Features
 
-- **Native code.** The game's PowerPC code is statically recompiled to C, then compiled with clang. Busy
-  four-player fights run at full speed.
-- **Any screen shape:** fit to window, 16:9 (the original), 21:9, or 32:9, with the HUD kept in proportion.
-- **In-game menu** on HOME or Esc: save and load states (4 slots per version, each with a picture and the time),
-  achievements, fullscreen, and quit.
-- **Achievements:** our own, offline (nothing connects to any service). Battle Royale ranks, each area's ranks,
-  defeat milestones, and optional collection and shiny challenges named by dex number. Pick which sets are on,
-  turn pop-ups off, or reset from the pause menu.
-- **Controllers:** press any button to join, up to four players, with full analogue movement for everyone. The
-  keyboard is always player 1. The game ignores keys and buttons while another window is in front.
-- **Weekend Edition 1.5 and PATCH1,** the fan-made expansions, built from your own copies of their patches. An
-  optional randomizer shuffles wild encounters.
-- **Texture packs:** install a folder or a `.zip` of custom textures, with a switch to turn them off. You can also
-  record every texture the game shows, to make your own.
+- **Runs natively.** The game's code is recompiled for your PC, so busy four-player fights run at full speed.
+- **Any screen shape,** from classic 4:3 to 32:9, plus resolution, anti-aliasing, and image scaling options.
+- **In-game menu** (HOME or Esc): save states, achievements, fullscreen, and quit.
+- **Offline achievements:** ranks, areas, records, and optional collection challenges. No account or service.
+- **Up to four players** on controllers, with full analogue movement. The keyboard is player 1.
+- **Weekend Edition 1.5 and PATCH1,** the fan-made expansions, from your own copies of their patches, with an
+  optional encounter randomizer.
+- **Texture packs,** and a recorder to make your own.
 
 ## Getting started
 
 1. Download the latest zip from [Releases](../../releases) and unzip it anywhere (not inside Program Files).
-2. Run `RumbleRecomp.exe`. Windows may warn about an unknown publisher: choose More info, then Run anyway.
-3. Under **Game files**, choose your `.wad`. For the Weekend Edition, download its patch yourself from the page
-   linked in the launcher and choose it there too.
-4. Press **Play**. The first time, each version is built for your PC, which takes about 20 to 40 minutes. Later
-   updates only rebuild what changed.
+2. Run `RumbleRecomp.exe`. If Windows warns about an unknown publisher, choose More info, then Run anyway.
+3. Under **Game files**, choose your `.wad`. For the Weekend Edition, also choose its patch (the launcher links to it).
+4. Press **Play**. The first time, the game is built for your PC, which takes 20 to 40 minutes (up to 2 hours on
+   a laptop or older PC).
 
-**You need:** Windows 10 or 11 (64-bit), a graphics card with Vulkan, and about 4 GB of free space.
+**You need** Windows 10 or 11 (64-bit), a graphics card with Vulkan or OpenGL, 8 GB of RAM (16 GB recommended),
+and about 10 GB of free space.
+
+Your saves, settings, and the built game all live in the `data` folder next to `RumbleRecomp.exe`. Back it up to
+keep your saves. To update, unzip a new release over your copy.
 
 ## Controls
 
@@ -47,37 +44,25 @@ plays at full speed with modern extras such as widescreen, save states, and text
 | Switch | L | Right face button or right shoulder |
 | Pause | Enter | Start |
 | Favourite (single player) | Backspace | Back |
-| Menu (save, load, and fullscreen) | Esc | HOME, or press both sticks in |
+| Menu | Esc | HOME, or press both sticks in |
 | Fast forward (hold) | Space | |
 | Fullscreen | F11 | |
 
-For multiplayer, walk to the table with two gold figures at the bottom of the hub, or choose Multiplayer
-from the pause menu while you're in the hub.
-
-If Steam is running, HOME may open Steam's Big Picture instead. Press both sticks in to open the menu, or turn off
-"Guide button focuses Steam" in Steam's controller settings.
+For multiplayer, walk to the table with two gold figures at the bottom of the hub.
 
 ## Troubleshooting
 
-- **Windows says it protected your PC.** RumbleRecomp isn't code-signed. Choose More info, then Run anyway.
-- **Your antivirus flags `RumbleRecomp.exe`.** Launchers packed with Python's PyInstaller are sometimes flagged
-  by mistake. The full source is here, so you can check it or build it yourself.
-- **HOME opens Steam's Big Picture.** Press both sticks in to open the menu instead, or turn off "Guide button
-  focuses Steam" in Steam's controller settings.
-- **The keyboard does nothing.** Click the game window first. Keyboard input only reaches the game while its window
-  has focus.
-- **The first Play takes a long time.** Each version is built for your PC once, which takes about 20 to 40
-  minutes. Later updates only rebuild what changed.
-- **Where are my saves?** Everything of yours (game files, saves, settings, and the built game) lives in the
-  `data` folder next to `RumbleRecomp.exe`. Back it up to keep your saves.
+- **Windows or your antivirus warns about the program.** It isn't code-signed, and launchers like this are
+  sometimes flagged by mistake. The full source is here to check. Excluding the `data` folder from real-time
+  scanning also speeds up the build.
+- **HOME opens Steam's Big Picture.** Press both sticks in instead, or turn off "Guide button focuses Steam" in
+  Steam's controller settings.
+- **The window is too big or off screen.** Pause menu, Reset window size, or press F11.
+- **The keyboard does nothing.** Click the game window first.
 
-## Known issues
-
-- This is a beta. Full playthroughs of every version are still in progress, so please report anything odd.
-- Most testing so far has been on NVIDIA graphics cards. Reports from AMD and Intel graphics are very welcome.
-
-Found a problem? [Open an issue](../../issues/new/choose) and attach `data\play.log`, which records your last
-session.
+Found a problem? Use **Report a problem** in the launcher, or [open an issue](../../issues/new/choose) and attach
+`data\play.log`. This is a beta, and most testing so far has been on NVIDIA cards, so AMD and Intel reports are
+very welcome.
 
 ## Building from source
 

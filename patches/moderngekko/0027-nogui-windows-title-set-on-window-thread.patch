@@ -1,0 +1,68 @@
+--- a/Source/Core/DolphinNoGUI/PlatformWin32.cpp
++++ b/Source/Core/DolphinNoGUI/PlatformWin32.cpp
+@@ -23,8 +23,10 @@
+ #include <windows.h>
+ #include <climits>
+ #include <cstdio>
++#include <atomic>
+ #include <cstdlib>
+ #include <dwmapi.h>
++#include <mutex>
+ #include <thread>
+ 
+ #include "VideoCommon/Present.h"
+@@ -74,6 +76,12 @@
+   void UpdateWindowPosition();
+   void ProcessEvents();
+   void NoteFocus(bool focused);
++  void ApplyPendingTitle();
++
++  // RumbleRecomp: titles from other threads wait here until the window's thread applies them.
++  std::mutex m_title_mutex;
++  std::string m_pending_title;
++  std::atomic<bool> m_title_pending{false};
+ 
+   HWND m_hwnd{};
+   HMENU m_menu{};
+@@ -394,7 +402,32 @@
+ 
+ void PlatformWin32::SetTitle(const std::string& string)
+ {
+-  SetWindowTextW(m_hwnd, UTF8ToWString(string).c_str());
++  // RumbleRecomp: SetWindowTextW from another thread is a blocking SendMessage to the window's
++  // thread. The title thread could send one just as the main loop ended, while that thread was
++  // joining it, and neither could finish (intermittent hang on exit). Other threads queue the
++  // title and the main loop applies it.
++  if (GetWindowThreadProcessId(m_hwnd, nullptr) == GetCurrentThreadId())
++  {
++    SetWindowTextW(m_hwnd, UTF8ToWString(string).c_str());
++    return;
++  }
++  {
++    std::lock_guard lock(m_title_mutex);
++    m_pending_title = string;
++  }
++  m_title_pending.store(true, std::memory_order_release);
++}
++
++void PlatformWin32::ApplyPendingTitle()
++{
++  if (!m_title_pending.exchange(false, std::memory_order_acq_rel))
++    return;
++  std::string title;
++  {
++    std::lock_guard lock(m_title_mutex);
++    title = m_pending_title;
++  }
++  SetWindowTextW(m_hwnd, UTF8ToWString(title).c_str());
+ }
+ 
+ void PlatformWin32::MainLoop()
+@@ -403,6 +436,7 @@
+   {
+     UpdateRunningFlag();
+     Core::HostDispatchJobs(Core::System::GetInstance());
++    ApplyPendingTitle();
+     ProcessEvents();
+     UpdateWindowPosition();
+ 

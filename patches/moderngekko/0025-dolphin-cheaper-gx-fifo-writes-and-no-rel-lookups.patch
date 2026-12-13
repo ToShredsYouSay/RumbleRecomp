@@ -1,0 +1,299 @@
+--- a/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore.h
++++ b/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore.h
+@@ -30,6 +30,11 @@
+ namespace StaticRecompLockstep
+ {
+ class StaticRecompLockstepVerifier;
++}
++
++namespace GPFifo
++{
++class GPFifoManager;
+ }
+ 
+ // Executes statically recompiled per-game native code when the PC is covered by
+@@ -130,7 +135,12 @@
+   void VerifyChunk(u32 index);
+   bool ResolveNativeAddress(u32 runtime_address, u32* linked_address, u32* rel_section_index);
+   bool ResolveRuntimeAddress(u32 linked_address, u32* runtime_address) const;
+-  u32 TranslateRelAddress(u32 linked_address);
++  u32 TranslateRelAddressSlow(u32 linked_address);
++  // RumbleRecomp: with no REL modules there are no active sections and the address maps to itself.
++  u32 TranslateRelAddress(u32 linked_address)
++  {
++    return m_has_rel_modules ? TranslateRelAddressSlow(linked_address) : linked_address;
++  }
+   void RefreshRelSections();
+ 
+   static void SetPPCStateFromGuestState(const CPUState& s, PowerPC::PowerPCState& ppc);
+@@ -159,6 +169,11 @@
+   void PropagateGuestMSR();
+ 
+   std::unique_ptr<StaticRecompLockstep::StaticRecompLockstepVerifier> m_lockstep_verifier;
++
++  // RumbleRecomp: set at the start of Run(); the hooks use them instead of the out-of-line
++  // System::GetX() accessors.
++  PowerPC::PowerPCState* m_ppc_cache = nullptr;
++  GPFifo::GPFifoManager* m_gpfifo_cache = nullptr;
+ 
+   EmptyBlockCache m_block_cache{*this};
+ 
+--- a/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore_Hooks.cpp
++++ b/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore_Hooks.cpp
+@@ -12,7 +12,10 @@
+ #include "Core/HW/SystemTimers.h"
+ #include "Common/Logging/Log.h"
+ 
++#include <cstddef>
+ #include <cstdio>
++#include <cstring>
++#include "Common/Swap.h"
+ 
+ namespace
+ {
+@@ -79,18 +82,32 @@
+   {
+     if (core->m_lockstep_verifier->m_ls_journaling)
+       core->m_lockstep_verifier->m_journal.native_mmio.push_back({ea, static_cast<u32>(value), size});
+-    auto& gpfifo = core->m_system.GetGPFifo();
++    // RumbleRecomp: the common 1, 2, and 4 byte stores go straight into the pipe buffer (what
++    // GPFifo::FastWriteN does) and call CheckGatherPipe only when a 32 byte block is complete
++    // (what Write8/16/32 do after every store), with no per-store calls into GPFifo.cpp.
++    PowerPC::PowerPCState* ppc = core->m_ppc_cache;
++    auto& gpfifo = *core->m_gpfifo_cache;
++    u8* p = ppc->gather_pipe_ptr;
+     switch (size)
+     {
+     case 1:
+-      gpfifo.Write8(static_cast<u8>(value));
+-      return;
++      *p = static_cast<u8>(value);
++      p += 1;
++      break;
+     case 2:
+-      gpfifo.Write16(static_cast<u16>(value));
+-      return;
++    {
++      const u16 v = Common::swap16(static_cast<u16>(value));
++      std::memcpy(p, &v, sizeof(v));
++      p += sizeof(v);
++      break;
++    }
+     case 4:
+-      gpfifo.Write32(static_cast<u32>(value));
+-      return;
++    {
++      const u32 v = Common::swap32(static_cast<u32>(value));
++      std::memcpy(p, &v, sizeof(v));
++      p += sizeof(v);
++      break;
++    }
+     default:
+       for (u32 i = size * 8u; i > 0;)
+       {
+@@ -99,6 +116,16 @@
+       }
+       return;
+     }
++    ppc->gather_pipe_ptr = p;
++    if (p - ppc->gather_pipe_base_ptr >= static_cast<std::ptrdiff_t>(GPFifo::GATHER_PIPE_SIZE))
++    {
++      // CheckGatherPipe would also register ppc.pc with the fallback JIT as a FIFO-writing store
++      // (JitInterface::CompileExceptionCheck). Native code leaves ppc.pc at the burst start, not at
++      // this store, so that only fills the JIT's address set with unrelated pcs (a hash lookup and
++      // sometimes a block invalidation on every 32 bytes). The real JIT registers its own stores.
++      gpfifo.UpdateGatherPipe();
++    }
++    return;
+   }
+ 
+   core->PropagateGuestMSR();
+--- a/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore_Run.cpp
++++ b/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore_Run.cpp
+@@ -60,6 +60,8 @@
+   const CPU::State* state_ptr = m_system.GetCPU().GetStatePtr();
+   FilePtr dispatch_trace = OpenDispatchTrace();
+ 
++  m_ppc_cache = &ppc;
++  m_gpfifo_cache = &m_system.GetGPFifo();
+   m_guest.ram = memory.GetRAM();
+   m_guest.ram_size = memory.GetRamSizeReal();
+   m_guest.exram = memory.GetEXRAM();
+--- a/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore_SMC.cpp
++++ b/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore_SMC.cpp
+@@ -103,6 +103,24 @@
+ bool StaticRecompCore::ResolveNativeAddress(u32 runtime_address, u32* linked_address,
+                                             u32* rel_section_index)
+ {
++  // RumbleRecomp: with no REL modules there are no active sections, RefreshRelSections does nothing,
++  // and every address resolves to itself (rel_section_index is only touched when a chunk covers it).
++  if (!m_has_rel_modules)
++  {
++    const int direct_index = GetAddressLookupIndex(runtime_address);
++    if (direct_index >= 0 && direct_index < static_cast<int>(m_chunk_lookup_table.size()))
++    {
++      const int chunk = m_chunk_lookup_table[direct_index];
++      if (chunk >= 0 && m_chunk_rel_sections[chunk] < 0)
++      {
++        *linked_address = runtime_address;
++        if (rel_section_index)
++          *rel_section_index = 0xffffffffu;
++        return true;
++      }
++    }
++    return false;
++  }
+   const auto resolve_active = [&]() {
+     for (u32 i = 0; i < m_active_rel_sections.size(); ++i)
+     {
+@@ -151,7 +169,7 @@
+   return true;
+ }
+ 
+-u32 StaticRecompCore::TranslateRelAddress(u32 linked_address)
++u32 StaticRecompCore::TranslateRelAddressSlow(u32 linked_address)
+ {
+   u32 runtime_address = linked_address;
+   ResolveRuntimeAddress(linked_address, &runtime_address);
+@@ -369,9 +387,31 @@
+   if (!m_module_active || length == 0)
+     return;
+   u32 linked_address = address;
+-  ResolveNativeAddress(address, &linked_address, nullptr);
++  if (m_has_rel_modules)
++    ResolveNativeAddress(address, &linked_address, nullptr);
+   address = linked_address;
+   const u32 last = address + (length - 1u);
++
++  // RumbleRecomp: most calls are data cache flushes of buffers outside every chunk. For a short range,
++  // the lookup table says directly that no chunk overlaps it, so the binary search is skipped.
++  if (length <= 256u && !m_chunk_lookup_table.empty() && last >= address)
++  {
++    bool any = false;
++    for (u32 a = address & ~3u; a <= last; a += 4)
++    {
++      const int index = GetAddressLookupIndex(a);
++      if (index >= 0 && index < static_cast<int>(m_chunk_lookup_table.size()) &&
++          m_chunk_lookup_table[index] >= 0)
++      {
++        any = true;
++        break;
++      }
++      if (a > 0xFFFFFFFBu)
++        break;
++    }
++    if (!any)
++      return;
++  }
+ 
+   // Binary search to find the first chunk index that could possibly overlap (chunk.end > address)
+   u32 lo = 0;
+--- a/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore_Sync.cpp
++++ b/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore_Sync.cpp
+@@ -112,6 +112,9 @@
+ 
+ void StaticRecompCore::PropagateGuestMSR()
+ {
++  // RumbleRecomp: the usual case is no change; check it without the System accessor calls.
++  if (m_ppc_cache && m_ppc_cache->msr.Hex == m_guest.msr)
++    return;
+   auto& power_pc = m_system.GetPowerPC();
+   auto& ppc = power_pc.GetPPCState();
+   if (ppc.msr.Hex != m_guest.msr)
+--- a/Source/Core/VideoCommon/CommandProcessor.cpp
++++ b/Source/Core/VideoCommon/CommandProcessor.cpp
+@@ -340,7 +340,12 @@
+ {
+   SetCPStatusFromCPU();
+ 
+-  auto& processor_interface = m_system.GetProcessorInterface();
++  if (!m_pi_mgr)
++  {
++    m_pi_mgr = &m_system.GetProcessorInterface();
++    m_fifo_mgr = &m_system.GetFifo();
++  }
++  auto& processor_interface = *m_pi_mgr;
+ 
+   // if we aren't linked, we don't care about gather pipe data
+   if (!m_cp_ctrl_reg.GPLinkEnable)
+@@ -356,7 +361,7 @@
+         m_system.GetFifo().FlushGpu();
+       }
+     }
+-    m_system.GetFifo().RunGpu();
++    m_fifo_mgr->RunGpu();
+     return;
+   }
+ 
+@@ -368,7 +373,11 @@
+   }
+   else
+   {
+-    m_fifo.CPWritePointer.fetch_add(GPFifo::GATHER_PIPE_SIZE, std::memory_order_relaxed);
++    // RumbleRecomp: only the CPU thread writes CPWritePointer (the GPU thread just reads it), so a
++    // plain load and store does the same job without a locked instruction.
++    m_fifo.CPWritePointer.store(
++        m_fifo.CPWritePointer.load(std::memory_order_relaxed) + GPFifo::GATHER_PIPE_SIZE,
++        std::memory_order_relaxed);
+   }
+ 
+   if (m_cp_ctrl_reg.GPReadEnable && m_cp_ctrl_reg.GPLinkEnable)
+@@ -385,7 +394,7 @@
+ 
+   m_fifo.CPReadWriteDistance.fetch_add(GPFifo::GATHER_PIPE_SIZE, std::memory_order_seq_cst);
+ 
+-  m_system.GetFifo().RunGpu();
++  m_fifo_mgr->RunGpu();
+ 
+   ASSERT_MSG(COMMANDPROCESSOR,
+              m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed) <=
+@@ -514,12 +523,15 @@
+ void CommandProcessorManager::SetCPStatusFromCPU()
+ {
+   // overflow & underflow check
+-  m_fifo.bFF_HiWatermark.store(
+-      (m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed) > m_fifo.CPHiWatermark),
+-      std::memory_order_relaxed);
+-  m_fifo.bFF_LoWatermark.store(
+-      (m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed) < m_fifo.CPLoWatermark),
+-      std::memory_order_relaxed);
++  // RumbleRecomp: these share a cache line with fields the GPU thread writes all the time, and the
++  // flags almost never change, so store only on a change (same values, no needless line ownership).
++  const u32 distance = m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed);
++  const u32 hi = distance > m_fifo.CPHiWatermark;
++  const u32 lo = distance < m_fifo.CPLoWatermark;
++  if (m_fifo.bFF_HiWatermark.load(std::memory_order_relaxed) != hi)
++    m_fifo.bFF_HiWatermark.store(hi, std::memory_order_relaxed);
++  if (m_fifo.bFF_LoWatermark.load(std::memory_order_relaxed) != lo)
++    m_fifo.bFF_LoWatermark.store(lo, std::memory_order_relaxed);
+ 
+   bool bpInt = m_fifo.bFF_Breakpoint.load(std::memory_order_relaxed) &&
+                m_fifo.bFF_BPInt.load(std::memory_order_relaxed);
+--- a/Source/Core/VideoCommon/CommandProcessor.h
++++ b/Source/Core/VideoCommon/CommandProcessor.h
+@@ -20,6 +20,14 @@
+ namespace CoreTiming
+ {
+ struct EventType;
++}
++namespace Fifo
++{
++class FifoManager;
++}
++namespace ProcessorInterface
++{
++class ProcessorInterfaceManager;
+ }
+ 
+ namespace CommandProcessor
+@@ -191,6 +199,10 @@
+ private:
+   SCPFifoStruct m_fifo;
+ 
++  // RumbleRecomp: System::GetX() are out-of-line calls; the burst path used them four times a burst.
++  Fifo::FifoManager* m_fifo_mgr = nullptr;
++  ProcessorInterface::ProcessorInterfaceManager* m_pi_mgr = nullptr;
++
+   CoreTiming::EventType* m_event_type_update_interrupts = nullptr;
+ 
+   // STATE_TO_SAVE

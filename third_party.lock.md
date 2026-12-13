@@ -14,5 +14,5 @@
 
 Patches by repository:
 - ModernGekko: 0001, 0005, 0006, 0009, 0011, 0013, 0015, 0016, 0018, 0019, 0021, and 0023
-- vendor/dolphin (RecompCore): 0002, 0004, 0007, 0010, 0012, 0014, 0017, 0022, and 0024
+- vendor/dolphin (RecompCore): 0002, 0004, 0007, 0010, 0012, 0014, 0017, 0022, 0024, 0025, 0026, and 0027
 - vendor/dolphin/DolRecomp: 0003, 0008, and 0020

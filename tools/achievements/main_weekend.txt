@@ -1,0 +1,17 @@
+@title Weekend extras
+@default on
+@versions weekend weekend_patch1
+
+# GX is the extra grade of the Weekend Edition (grade 0 of the progress table, see main.txt). The game's data gives the
+# Advanced GX tier six floors in every stage and a lobby and battle pair in the Battle Royale, so these follow the same
+# last floor rule as the main set. UNPROVEN: no save has a GX entry yet, so these only ever fail to unlock, never
+# unlock early. Not added: the Normal GX stages (Silent Forest shrinks to one floor, the others are not known) and the
+# Weekend EX entries at Eternal Tower (grades 2 and 3, six floors), because their meaning is not known.
+
+gx_royale	GX Royale	Clear the Advanced GX Battle Royale	count 1 0 7 2 1	crown
+gx_forest	GX Silent Forest	Clear Silent Forest at the GX grade in Advanced mode	count 1 0 1 6	star
+gx_beach	GX Bright Beach	Clear Bright Beach at the GX grade in Advanced mode	count 1 0 2 6	star
+gx_tower	GX Eternal Tower	Clear Eternal Tower at the GX grade in Advanced mode	count 1 0 3 6	star
+gx_prairie	GX Windy Prairie	Clear Windy Prairie at the GX grade in Advanced mode	count 1 0 4 6	star
+gx_cave	GX Rocky Cave	Clear Rocky Cave at the GX grade in Advanced mode	count 1 0 5 6	star
+gx_furnace	GX Fiery Furnace	Clear Fiery Furnace at the GX grade in Advanced mode	count 1 0 6 6	star

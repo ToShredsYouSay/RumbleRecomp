@@ -8,7 +8,7 @@ Library (used by the launcher) and CLI:
 Result: <data>/modules/<module>.dll. --instrument builds the profile-recording module instead (developer use,
 see tools/rr_pgo_train.py), into <data>/build/<profile>_instrumented. Intermediate files (<data>/build/<profile>) are kept so that rebuilds
 after an update only recompile what changed (--clean removes them afterwards)."""
-import concurrent.futures, glob, hashlib, json, os, runpy, shutil, subprocess, sys, time
+import concurrent.futures, ctypes, glob, hashlib, json, os, runpy, shutil, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rr_setup
@@ -29,15 +29,19 @@ class CompileError(Exception):
     """Build failure; the message is shown to the player."""
 
 
+RETRY_HINT = 'If this keeps happening, close other programs and try again, because running out of memory is the usual cause.'
+
+
 def module_path(profile, data_dir=None):
     return os.path.join(data_dir or rr_setup.default_data_dir(), 'modules', MODULES[profile][1])
 
 
 def kit_stamp(profile):
-    """Fingerprint of the kit parts that shape a module: converter, hooks, native code, and speed profile."""
+    """Fingerprint of the kit parts that shape a module: converter, hooks, CPU support code, and speed profile."""
     h = hashlib.sha1()
     files = [os.path.join(KIT, 'bin', 'dolrecomp.exe'), os.path.join(KIT, 'pgo', MODULES[profile][2])]
     files += sorted(glob.glob(os.path.join(KIT, 'src', 'module_hooks', '*')))
+    files += sorted(glob.glob(os.path.join(KIT, 'src', 'GXRuntime', '**', '*.[ch]'), recursive=True))  # cpu.h and cpu.c shape every module
     for f in files:
         h.update(file_sha1(f).encode() if os.path.isfile(f) else b'-')
     return h.hexdigest()
@@ -68,8 +72,26 @@ def hooks():
         return ','.join(l.strip() for l in f if l.strip() and not l.startswith('#'))
 
 
+def memory_gb():
+    """(available, total) physical memory in GB, or None if Windows will not say."""
+    try:
+        class MemStatus(ctypes.Structure):
+            _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong), ('total', ctypes.c_ulonglong),
+                        ('avail', ctypes.c_ulonglong), ('total_page', ctypes.c_ulonglong),
+                        ('avail_page', ctypes.c_ulonglong), ('total_virt', ctypes.c_ulonglong),
+                        ('avail_virt', ctypes.c_ulonglong), ('avail_ext', ctypes.c_ulonglong)]
+        m = MemStatus()
+        m.length = ctypes.sizeof(m)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            return None
+        return m.avail / 2**30, m.total / 2**30
+    except Exception:
+        return None
+
+
 def run(cmd, env=None, log=None, cwd=None):
-    r = subprocess.run(cmd, env=env, cwd=cwd, capture_output=True, text=True, creationflags=NO_WINDOW)
+    # below-normal priority (0x4000) keeps the PC usable while the build runs
+    r = subprocess.run(cmd, env=env, cwd=cwd, capture_output=True, text=True, creationflags=NO_WINDOW | 0x4000)
     if log:
         log.write(' '.join(cmd) + '\n' + r.stdout + r.stderr + '\n')
     return r
@@ -92,8 +114,20 @@ def build(profile, data_dir=None, jobs=None, keep=True, progress=lambda frac, te
     work = os.path.join(data_dir, 'build', profile + ('_instrumented' if instrument else ''))
     gen, obj = os.path.join(work, 'gen'), os.path.join(work, 'obj')
     os.makedirs(obj, exist_ok=True)
-    jobs = jobs or os.cpu_count() or 4
+    free_gb = shutil.disk_usage(data_dir).free / 2**30
+    if free_gb < 8:
+        raise CompileError(f'Not enough free disk space: the build needs about 8 GB free, and only {free_gb:.1f} GB '
+                           'is free on that drive.')
+    mem = memory_gb()
+    cpus = os.cpu_count() or 4
+    if not jobs:  # a compile job peaks near 0.6 GB (measured on the biggest chunk), so fewer jobs on PCs with little free RAM
+        jobs = min(cpus, max(1, int(mem[0] // 0.8))) if mem else cpus
     log = open(os.path.join(work, 'build.log'), 'w', encoding='utf-8')
+    log.write(f'logical CPUs {cpus}, RAM available {mem[0]:.1f} GB of {mem[1]:.1f} GB, ' if mem else
+              f'logical CPUs {cpus}, RAM unknown, ')
+    log.write(f'free disk {free_gb:.1f} GB, jobs {jobs}\n')
+    if mem and mem[1] < 6:
+        log.write('Warning: this PC has under 6 GB of RAM, so the build may fail or be very slow.\n')
     t0 = time.time()
 
     # 1. PowerPC -> C, into a fresh folder; then copy over only files whose content changed, so unchanged
@@ -171,7 +205,7 @@ def build(profile, data_dir=None, jobs=None, keep=True, progress=lambda frac, te
                 log.write(f'FAILED {sources[i]}\n{r.stdout}{r.stderr}\n')
                 log.close()
                 save_manifest(manifest_path, manifest)
-                raise CompileError(f'Compiling failed ({os.path.basename(sources[i])}). See {log.name}')
+                raise CompileError(f'Compiling failed ({os.path.basename(sources[i])}). See {log.name} ' + RETRY_HINT)
             manifest[os.path.basename(objects[i])] = keys[objects[i]]
             if done % 16 == 0:
                 save_manifest(manifest_path, manifest)  # an interrupted build resumes where it stopped
@@ -182,7 +216,7 @@ def build(profile, data_dir=None, jobs=None, keep=True, progress=lambda frac, te
     save_manifest(manifest_path, manifest)
 
     # 4. link (ThinLTO: the final whole-game optimisation; its cache skips unchanged parts on rebuilds)
-    progress(0.80, 'Linking (final optimisation, this takes a few minutes)...')
+    progress(0.80, 'Linking (final optimisation), still working. This can take a long time on slower PCs...')
     out = os.path.join(work, dll_name) if instrument else module_path(profile, data_dir)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     rsp = os.path.join(work, 'link.rsp')
@@ -191,10 +225,11 @@ def build(profile, data_dir=None, jobs=None, keep=True, progress=lambda frac, te
     tmp_out = out + '.tmp'
     r = run([clang, *pgo, '-O3', '-DNDEBUG', '-flto=thin', '-shared', '-o', tmp_out,
              '-Wl,--thinlto-cache-dir=' + os.path.join(work, 'lto_cache').replace('\\', '/'),
+             '-Wl,--thinlto-jobs=' + str(min(jobs, 8)),
              '-Wl,--major-image-version,0,--minor-image-version,0', '@' + rsp], log=log)
     if r.returncode != 0 or not os.path.isfile(tmp_out):
         log.close()
-        raise CompileError('Linking failed. See ' + log.name)
+        raise CompileError('Linking failed. See ' + log.name + ' ' + RETRY_HINT)
     os.replace(tmp_out, out)
     if not instrument:
         with open(out + '.kit', 'w', encoding='utf-8') as f:
